@@ -2160,3 +2160,32 @@ html.pl-running [data-cookie] {
   .case_step > .case_card_wrap.is--e { top: calc(100% - 0.6vh); }
   .case_step > .case_sticker.is--s4 { top: calc(100% + 14.6vh); }
 }
+
+/* ==========================================================
+   BLOK Tekst + beeld (1 rij): de schakelaar 'Beeld links' in het component schrijft
+   data-beeld-links="true" op blok_split. Dan staat het beeld op desktop links.
+   Op tablet en mobiel staat het beeld altijd onder de tekst.
+   ========================================================== */
+@media (min-width: 992px) {
+  .blok_split[data-beeld-links="true"] > .blok_beeld {
+    order: -1;
+  }
+}
+
+/* ==========================================================
+   BASISBLOKKEN (klassen blok_*)
+   De ruimte tussen kop, tekst en knop komt uit de gap van het blok. De standaard onderkant-marge
+   van een alinea (10px) kwam daar bovenop, waardoor de knop en de opsomming te los stonden.
+   ========================================================== */
+.blok_stack > p,
+.blok_split > p,
+.blok_punt > p,
+.blok_lijst_item > p {
+  margin-bottom: 0;
+}
+
+/* Tussenkop (blok Kop): hoort bij het blok eronder. Dat blok krijgt geen eigen ruimte erboven,
+   zodat de afstand kop-inhoud gelijk is aan die binnen de andere blokken. */
+.regular_section.is--tussenkop + .regular_section {
+  margin-top: 0;
+}

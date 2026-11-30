@@ -8902,6 +8902,12 @@ const TR_MAP = [
   // Durfladder: per trede het nummer, de kop en de tekst (niet de tekst in een review: die gaat als geheel)
   [".number_ladder, [data-durf-nummer]", "pop"],
   ["[data-durf-step] h2:not(.review *), [data-durf-step] .text_main:not(.review *)", "lines"],
+  // Basisblokken (Kop, Kop + tekst, 2 kolommen, Drie punten, Opsomming, Tekst + beeld): koppen en tekst
+  // vallen per regel in, de blokjes van de opsomming poppen, het beeld veegt open zoals de andere beelden
+  [".is--tussenkop h2, .blok_stack > h2, .blok_stack > .text_main, .blok_split > h2, .blok_split > .text_main, " +
+   ".blok_punt > h4, .blok_punt > .text_main, .blok_lijst_item > .text_main", "lines"],
+  [".blok_dot", "pop"],
+  [".blok_beeld", "media", "wipe", "wipe"],
   [".hero_section h1, .hero_section .text_main, .work_container > h2, .card-stack__item-h, .card-stack__item-p, " +
    ".text_wrap_resultaten h3, .text_wrap_review h2, .faq_wrap .text_wrap h2, .cta_items_wrap .text_main, " +
    ".werk_card > h4, .werk_card > .text_main, .heading_wrap h3, .contact_hero_wrap h2, .contact_list .text_main, ._404 h2, .text_main-2, " +
