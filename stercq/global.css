@@ -2092,6 +2092,62 @@ html.pl-running [data-cookie] {
   }
 }
 
+/* Component Werk overzicht: werk_grid is een div met daarin de Collection List en de vaste kaart
+   'Jouw merk?'. De lijst valt weg uit de opbouw (display: contents), zodat elke case en die laatste kaart
+   samen in hetzelfde grid staan. Verspringen zoals hierboven; de vaste kaart doet mee in de telling. */
+.werk_grid > .w-dyn-list,
+.werk_grid > .w-dyn-list > .w-dyn-items {
+  display: contents;
+}
+
+.werk_grid > .w-dyn-list .w-dyn-item {
+  width: 100%;
+  justify-self: stretch;
+}
+
+.werk_grid > .w-dyn-list .w-dyn-item:nth-child(even) .werk_card,
+.werk_grid:has(> .w-dyn-list .w-dyn-item:last-child:nth-child(odd)) > .werk_card {
+  margin-top: var(--_spacing---section--large);
+}
+
+@media screen and (max-width: 991px) {
+  .werk_grid:has(> .w-dyn-list) {
+    grid-template-rows: none;
+    grid-auto-flow: row;
+  }
+
+  .werk_grid > .w-dyn-list .w-dyn-item:nth-child(even) .werk_card,
+  .werk_grid:has(> .w-dyn-list .w-dyn-item:last-child:nth-child(odd)) > .werk_card {
+    margin-top: 0;
+    margin-right: 0;
+    margin-left: auto;
+  }
+}
+
+@media screen and (max-width: 479px) {
+  .werk_grid > .w-dyn-list .w-dyn-item:nth-child(even) .werk_card,
+  .werk_grid:has(> .w-dyn-list .w-dyn-item:last-child:nth-child(odd)) > .werk_card {
+    margin-left: 0;
+  }
+}
+
+/* Component Werk uitgelicht: de kaartenstapel komt uit het CMS, dus geen combo-klasse per kaart.
+   Kleuren gaan om en om, gelijk aan de vaste stapel op home: zwart, paars (basis), lila, creme.
+   Telt ook door op de kopieën die de stapel zelf aanmaakt. */
+.dropping-stack__list.w-dyn-items > .w-dyn-item:nth-child(4n+1) .dropping-stack-card {
+  background-color: var(--_colors---zwart);
+}
+
+.dropping-stack__list.w-dyn-items > .w-dyn-item:nth-child(4n+3) .dropping-stack-card {
+  background-color: var(--_colors---lila);
+  color: #f4f4f4;
+}
+
+.dropping-stack__list.w-dyn-items > .w-dyn-item:nth-child(4n+4) .dropping-stack-card {
+  background-color: var(--_colors---creme);
+  border: 1.5px solid var(--_colors---zwart);
+}
+
 /* ==========================================================
    CASE STAPPEN: de twee beelden (d, e) bij de stap
    In Webflow staan ze in % van de hoogte van de stap. Een langere tekst (Dynobend) trok beeld d

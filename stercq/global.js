@@ -2983,6 +2983,35 @@ function contactReply(done) {
 }
 
 // ==========================================================
+// TAGS UIT HET CMS
+// Eén CMS-veld met komma's ("Brand Strategy, Logo Design") wordt losse regels.
+// [data-tags-split] op het tekstelement; elke tag krijgt een kopie van dat element (zelfde klassen).
+// Draait vóór de kaartenstapel, zodat de kopieën van de stapel de losse regels al hebben.
+// ==========================================================
+
+function splitTags(scope = document) {
+  const els = [
+    ...(scope.nodeType === 1 && scope.matches("[data-tags-split]") ? [scope] : []),
+    ...scope.querySelectorAll("[data-tags-split]"),
+  ];
+  els.forEach((el) => {
+    const tags = el.textContent.split(",").map((t) => t.trim()).filter(Boolean);
+    if (!tags.length) {
+      el.remove();
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    tags.forEach((tag) => {
+      const line = el.cloneNode(false);
+      line.removeAttribute("data-tags-split");
+      line.textContent = tag;
+      frag.appendChild(line);
+    });
+    el.replaceWith(frag);
+  });
+}
+
+// ==========================================================
 // DROPPING CARD STACK
 // [data-dropping-stack-init] op de wrapper; kaarten en controls via data-attributen.
 // ==========================================================
@@ -8566,6 +8595,7 @@ function preparePage(container) {
   initLoops(container);
   initBrandfilm(container);
   initCaseStats(container);
+  splitTags(container);
   initDroppingCardsStack(container);
   initStackedCardsSlider(container);
   initEyes(container);
