@@ -2995,7 +2995,8 @@ function splitTags(scope = document) {
     ...scope.querySelectorAll("[data-tags-split]"),
   ];
   els.forEach((el) => {
-    const tags = el.textContent.split(",").map((t) => t.trim()).filter(Boolean);
+    // Komma's of enters: in het CMS staan ze vaak onder elkaar
+    const tags = el.textContent.split(/[,\n]+/).map((t) => t.trim()).filter(Boolean);
     if (!tags.length) {
       el.remove();
       return;
@@ -3092,6 +3093,16 @@ function initDroppingCardsStack(scope = document) {
       list.appendChild(clone);
     }
     cards = [...list.querySelectorAll("[data-dropping-stack-item]")];
+
+    // Een kopie neemt de inkomstand van zijn origineel over (rise: 3rem lager), maar de reveal kende hem niet:
+    // dan bleef hij lager hangen. Al binnen of onderweg: meteen mee omhoog. Nog niet: de reveal neemt hem mee.
+    generatedCards.forEach((clone, i) => {
+      const src = originalCards[i % originalCards.length].querySelector(".dropping-stack-card");
+      const card = clone.querySelector(".dropping-stack-card");
+      if (!src || !card) return;
+      if (src._revealType) card._revealType = src._revealType;
+      if (src._entered || src._revealFired) gsap.to(card, { y: 0, duration: 0.6, ease: "power3.out" });
+    });
 
     const total = cards.length;
     let activeIndex = 0;
@@ -7743,7 +7754,15 @@ function hideForReveal(el) {
   else gsap.set(el, { autoAlpha: 0 });
 }
 
+// Zichtbaar in zijn groep: kijk naar het item van de stapel, niet naar de directe ouder
+// (in het CMS zit er een link tussen de kaart en het item)
+function groupItemShown(el) {
+  const holder = el.closest("[data-dropping-stack-item]") || el.parentElement;
+  return parseFloat(getComputedStyle(holder).opacity) > 0.05;
+}
+
 function revealEl(el, delay = 0) {
+  el._revealFired = true;
   const type = el._revealType;
   const tl = gsap.timeline({ delay });
   gsap.set(el, { autoAlpha: 1 });
@@ -7810,9 +7829,11 @@ function initScrollReveals(c) {
       items.forEach((el) => grouped.add(el));
       items.forEach(hideForReveal);
       onReveal(wrap, () => {
+        // Opnieuw zoeken: de stapel maakt zijn kopieën pas als Draggable geladen is (meestal na deze opzet)
+        const now = [...wrap.querySelectorAll(itemSel)].filter((el) => items.includes(el) || (el._revealType && !el._revealFired));
         // Alleen wat zichtbaar is telt mee voor de volgorde (de stapel heeft verborgen kopieën)
-        let list = items.filter((el) => parseFloat(getComputedStyle(el.parentElement).opacity) > 0.05);
-        const rest = items.filter((el) => !list.includes(el));
+        let list = now.filter(groupItemShown);
+        const rest = now.filter((el) => !list.includes(el));
         if (order === "back-first") list = list.reverse();
         if (order === "random") list = gsap.utils.shuffle(list.slice());
         list.forEach((el, i) => revealEl(el, i * each));
@@ -9650,7 +9671,7 @@ function setInitialStates(c) {
       p.media = p.media.filter((el) => el !== wrap && !items.includes(el));
       p.pop = p.pop.filter((el) => !items.includes(el));
       const type = IN[revealType(items[0])] ? revealType(items[0]) : "pop";
-      let shown = items.filter((el) => parseFloat(getComputedStyle(el.parentElement).opacity) > 0.05);
+      let shown = items.filter(groupItemShown);
       if (order === "back-first") shown = shown.reverse();
       if (order === "random") shown = gsap.utils.shuffle(shown.slice());
       items.forEach((el) => { el._entered = true; gsap.set(el, IN[type].from(el)); });
