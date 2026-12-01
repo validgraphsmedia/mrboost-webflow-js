@@ -6623,7 +6623,15 @@ const KLEUR_PHONE = { start: "top 30%", bandsAt: 0.75, band: 0.45, bandGap: 0.3,
 // zo lang staat hij vast (schermhoogtes), vanaf welk deel van de pin de duik start, en in seconden:
 // de duik (punt groeit, pagina scrolt mee), daarna doorschuiven tot de volgende sectie bovenaan staat, terug,
 // en het moment met de kleuren en de slogan
-const KLEUR_AUTO = { start: "top 20%", pin: 1.6, diveAt: 0.4, dive: 1.2, settle: 0.8, back: 0.9, bandsAt: 0.1, band: 0.6, bandGap: 0.45, sloganAfter: 0.1, sloganDur: 0.9 };
+// De duik start bij de eerste tik na de slogan (diveAt klein): geen stuk meer waarin je scrolt en er niets gebeurt.
+const KLEUR_AUTO = { start: "top 20%", pin: 1.0, diveAt: 0.03, dive: 1.0, settle: 0.7, back: 0.9, bandsAt: 0.1, band: 0.6, bandGap: 0.45, sloganAfter: 0.1, sloganDur: 0.9 };
+// Instappen (desktop, muis of trackpad): één tik omlaag in de hero en de pagina glijdt zelf tot de scène vaststaat;
+// één tik omhoog aan het begin van de scène en je staat weer bovenaan. Seconden: de glijder en de rust erna
+// (dan telt de naloop van een trackpad niet als nieuwe tik).
+const KLEUR_ENTRY = { dur: 1.1, rest: 0.35 };
+const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+// Glijden mag alleen met Lenis en een muis of trackpad (op touch scrolt de browser zelf, daar niet overnemen)
+const canGlide = () => !!lenis && fineMQ.matches && !reducedMotion;
 
 function kleurSections(scope) {
   return [...scope.querySelectorAll('[data-scene="kleur"], section')].filter((s) => {
@@ -6979,10 +6987,55 @@ function createColorScene(section) {
     }));
   }
 
+  // Instappen: tussen de hero en de scène hoef je niet zelf te scrollen (zie KLEUR_ENTRY). Eén tik omlaag
+  // en de pagina glijdt tot de scène vaststaat (onderweg wordt het woord ingezogen); één tik omhoog vanaf
+  // het begin van de scène en je staat weer bovenaan. Alleen op desktop met Lenis; op touch scrol je zelf.
+  let entering = false;
+  let enterRest = null;
+  // Pas na de eerste echte tik (wiel, toets, klik): herladen halverwege de hero glijdt dan niet vanzelf weg
+  let armed = false;
+  const arm = () => { armed = true; };
+  const armEvents = ["wheel", "keydown", "pointerdown"];
+  armEvents.forEach((t) => window.addEventListener(t, arm, { passive: true, once: true }));
+  const glideIn = (dir) => {
+    if (entering || diving || diveQueued || lenis?.isLocked) return;
+    if (document.documentElement.classList.contains("is-transitioning")) return;
+    const to = dir > 0 ? pin.start : 0;
+    if (Math.abs(window.scrollY - to) < 4) return;
+    entering = true;
+    scrollToY(to, KLEUR_ENTRY.dur, easeInOutCubic, () => {
+      enterRest = gsap.delayedCall(KLEUR_ENTRY.rest, () => { entering = false; enterRest = null; });
+    });
+  };
+  if (!phone) {
+    sts.push(ScrollTrigger.create({
+      start: 0,
+      end: () => pin.start - 1,
+      invalidateOnRefresh: true,
+      refreshPriority: 1,
+      onUpdate: (self) => {
+        if (entering || !armed || !canGlide()) return;
+        glideIn(self.direction);
+      },
+    }));
+  }
+  // De knop in de hero ("Scrollen maaarrrr", href="#") brengt je de scène in, in plaats van niets te doen
+  const heroGo = hero ? [...hero.querySelectorAll('a[href="#"]')] : [];
+  const onHeroGo = (e) => {
+    e.preventDefault();
+    if (!phone && canGlide()) { glideIn(1); return; }
+    const y = section.getBoundingClientRect().top + window.scrollY;
+    if (lenis) lenis.scrollTo(y, { duration: KLEUR_ENTRY.dur, easing: easeInOutCubic, force: true });
+    else window.scrollTo({ top: y, behavior: reducedMotion ? "auto" : "smooth" });
+  };
+  heroGo.forEach((a) => a.addEventListener("click", onHeroGo));
+
 
   return {
     freeze() {
       sts.forEach((st) => st.disable(false));
+      enterRest?.kill();
+      entering = false;
       // De scroll zat even vast (wachten op de duik): de paginawissel geeft hem straks zelf weer vrij
       lenisHeld = false;
       // Wat nog speelt maakt het af: de scène veegt zo als geheel weg
@@ -7000,6 +7053,9 @@ function createColorScene(section) {
         else next.setAttribute("style", nextStyle);
       }
       sts.forEach((st) => st.kill(true));
+      heroGo.forEach((a) => a.removeEventListener("click", onHeroGo));
+      armEvents.forEach((t) => window.removeEventListener(t, arm));
+      enterRest?.kill();
       moment?.kill();
       diveTween?.kill();
       releaseLenis();
@@ -7043,7 +7099,10 @@ function createColorScene(section) {
 // Past het blok niet tussen de menubalk en de onderkant van het scherm, dan blijft het een lijst.
 // ==========================================================
 
-const STATE_SCROLL = 0.7;   // schermhoogtes scroll per stand
+const STATE_SCROLL = 0.5;   // schermhoogtes scroll per stand
+// Stap voor stap (desktop, muis of trackpad): één tik is één stand, de pagina glijdt zelf naar de volgende.
+// Na de laatste glijdt hij door tot de volgende sectie bovenaan staat. Seconden: de glijder en de rust erna.
+const STATE_STEP = { dur: 0.75, rest: 0.3, leave: 1.0 };
 const STATE_IMG_MIN = 14;   // rem: lager dan dit wordt de kaart niet, dan liever de lijst
 const STATE_ROTS = [-6, 4, -2.5, 6, -4];
 
@@ -7245,6 +7304,39 @@ function createStatePin(wrap) {
     tl.fromTo(p.lines, { yPercent: up ? LINE_OUT : -LINE_OUT }, { yPercent: 0, duration: 0.7, ease: "power4.out", stagger: 0.06 }, from < 0 ? 0.15 : 0.22);
   }
 
+  // Stap voor stap (zie STATE_STEP). settled: de stand waar we het laatst tot stilstand kwamen (-1: buiten de pin).
+  // Binnenkomen (van boven of van onder) vangt eerst de stand waar je bent, zodat je die ook echt ziet.
+  let settled = -1;
+  let stepping = false;
+  let stepRest = null;
+  const after = () => (section.parentElement?.classList.contains("pin-spacer") ? section.parentElement : section).nextElementSibling;
+  const midOf = (self, k) => self.start + (self.end - self.start) * ((k + 0.5) / n);
+  function glideTo(y, dur, k) {
+    stepping = true;
+    const done = () => {
+      if (k != null) settled = k;
+      stepRest = gsap.delayedCall(STATE_STEP.rest, () => { stepping = false; stepRest = null; });
+    };
+    lenis.scrollTo(y, { duration: dur, easing: easeInOutCubic, lock: true, force: true, onComplete: done });
+  }
+  function stepOn(self, i) {
+    if (stepping || !canGlide()) return;
+    if (document.documentElement.classList.contains("is-transitioning")) return;
+    // Een andere glijder (de duik uit de kleurenscène) brengt ons hier: die stand geldt als de plek waar we staan
+    if (lenis.isLocked) { settled = i; return; }
+    if (settled < 0) { settled = i; glideTo(midOf(self, i), STATE_STEP.dur * 0.7, i); return; }
+    if (self.direction > 0) {
+      if (settled < n - 1) glideTo(midOf(self, settled + 1), STATE_STEP.dur, settled + 1);
+      else {
+        const nx = after();
+        if (nx) glideTo(nx.getBoundingClientRect().top + window.scrollY, STATE_STEP.leave, null);
+      }
+    } else if (self.direction < 0 && settled > 0) {
+      glideTo(midOf(self, settled - 1), STATE_STEP.dur, settled - 1);
+    }
+    // Omhoog vanaf de eerste stand: gewoon scrollen (daarboven neemt de kleurenscène het terug over)
+  }
+
   const sts = [];
   // Eerste stand zodra het blok in beeld komt (nog voor hij gaat staan)
   sts.push(ScrollTrigger.create({ trigger: wrap, start: "top 80%", once: true, onEnter: () => { if (cur < 0) show(0, 1); } }));
@@ -7261,7 +7353,9 @@ function createStatePin(wrap) {
     onUpdate: (self) => {
       const i = Math.min(n - 1, Math.floor(self.progress * n));
       if (i !== cur) show(i, i - Math.max(cur, 0));
+      stepOn(self, i);
     },
+    onToggle: (self) => { if (!self.isActive) settled = -1; },
   }));
   const onRefreshInit = () => fit();
   ScrollTrigger.addEventListener("refreshInit", onRefreshInit);
@@ -7271,6 +7365,7 @@ function createStatePin(wrap) {
     // icoon en kaarten poppen eraf, regels uit hun masker), tegelijk met de rest van de pagina
     freeze() {
       sts.forEach((st) => st.disable(false));
+      stepRest?.kill(); stepRest = null; stepping = false;
       if (cur < 0 || wrap.getBoundingClientRect().bottom < 0) return null;
       tl?.progress(1);
       const o = parts[cur];
@@ -7284,6 +7379,7 @@ function createStatePin(wrap) {
     },
     destroy() {
       ScrollTrigger.removeEventListener("refreshInit", onRefreshInit);
+      stepRest?.kill(); stepRest = null; stepping = false;
       sts.forEach((st) => st.kill(true));
       tl?.kill();
       parts.forEach((p) => {
