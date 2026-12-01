@@ -3595,7 +3595,8 @@ function initReviewTalk(scope = document) {
   scope.querySelectorAll("[data-review-talk], .review_wrapper").forEach((wrap) => {
     if (wrap._reviewTalkDestroy) return;
     const items = [...wrap.querySelectorAll(":scope > [data-review-talk-item], :scope > .review")];
-    if (items.length < 2) return;
+    // Ook bij één ballon (dienstpagina's): die plopt dan gewoon open als hij in beeld komt
+    if (!items.length) return;
 
     // Stickers niet neerleggen waar een ballon openklapt
     items.forEach((item) => item.setAttribute("data-sticker-block", ""));
@@ -7318,7 +7319,76 @@ function caseStories(scope = document) {
   return [...new Set(list)].filter((s) => s.getAttribute("data-horizontal") !== "none");
 }
 
+// CASE — lege CMS-velden netjes laten wegvallen, vóór de strook wordt opgemeten. Zo kan een case
+// half gevuld zijn zonder lege kaarten of blokken (de regels staan ook in de helpteksten van het CMS):
+// - beeld zonder foto én zonder loop-video: weg; geen film met geluid: geen play-knop
+// - hoofdbeeld leeg: het hoofdbeeld leent de foto van Beeld 1 (of de eerste foto die er is)
+// - cijferkaart zonder cijfer: weg; geen enkel cijfer: het hele cijferpaneel weg
+// - stap zonder kop en tekst: weg (en een paneel zonder stappen ook), behalve Stap 3 met de vaste beelden
+// - review zonder citaat: paneel weg; review zonder foto: alleen de foto weg
+// - geen volgende case: het paneel onderaan en de knop bovenaan weg
+const caseEmpty = (el) => !el || el.classList.contains("w-dyn-bind-empty") || !el.textContent.trim();
+const caseImgEmpty = (img) => !img || img.classList.contains("w-dyn-bind-empty") || !img.getAttribute("src") ||
+  /\/placeholder\.[0-9a-f]+\.svg/.test(img.getAttribute("src"));
+function tidyCase(scope = document) {
+  const root = scope.nodeType === 1 ? scope : document;
+  if (!root.querySelector(".case_story, .case_hero")) return;
+  // Beelden in de strook
+  root.querySelectorAll(".case_story .case_card_wrap").forEach((wrap) => {
+    const card = wrap.querySelector(".case_card");
+    if (!card) return;
+    const img = card.querySelector(":scope > img");
+    const loop = (card.getAttribute("data-loop-src") || "").trim();
+    if (caseImgEmpty(img) && !loop) { wrap.remove(); return; }
+    if (card.hasAttribute("data-brandfilm") && !(card.getAttribute("data-film-1") || "").trim()) {
+      card.querySelector(".open_vid")?.remove();
+    }
+  });
+  // Hoofdbeeld leeg: de eerste foto uit de strook
+  const hero = root.querySelector(".case_hero_media .case_card > img");
+  if (caseImgEmpty(hero)) {
+    const from = [...root.querySelectorAll(".case_story .case_card > img")].find((img) => !caseImgEmpty(img));
+    if (hero && from) {
+      ["src", "srcset", "sizes"].forEach((a) => (from.hasAttribute(a) ? hero.setAttribute(a, from.getAttribute(a)) : hero.removeAttribute(a)));
+      hero.classList.remove("w-dyn-bind-empty");
+    }
+  }
+  // Cijfers
+  root.querySelectorAll(".case_stats > .result").forEach((card) => {
+    if (caseEmpty(card.querySelector("h1, h2, h3, h4"))) card.remove();
+  });
+  root.querySelectorAll(".case_panel.is--cijfers").forEach((panel) => { if (!panel.querySelector(".result")) panel.remove(); });
+  // Stappen
+  root.querySelectorAll(".case_step").forEach((step) => {
+    // Een stap met vaste beelden (Stap 3) blijft altijd staan
+    if (step.querySelector(".case_card_wrap")) return;
+    if (caseEmpty(step.querySelector(".case_step_head h5, .case_step_head h4")) && caseEmpty(step.querySelector(":scope > p, :scope > .text_main"))) step.remove();
+  });
+  root.querySelectorAll(".case_panel.is--stappen").forEach((panel) => { if (!panel.querySelector(".case_step")) panel.remove(); });
+  // Review
+  root.querySelectorAll(".case_panel.is--review").forEach((panel) => {
+    if (caseEmpty(panel.querySelector(".review_top .text_main"))) { panel.remove(); return; }
+    const img = panel.querySelector(".review_img img");
+    if (caseImgEmpty(img)) panel.querySelector(".review_img")?.remove();
+  });
+  // Volgende case
+  if (caseEmpty(root.querySelector(".case_next_title"))) {
+    root.querySelectorAll(".case_panel.is--volgende, .case_next_mini").forEach((el) => el.remove());
+  }
+}
+
+// Caselijsten uit het CMS (Werk, de stapel op home, "Zo deden we het" op dienstpagina's): een case zonder
+// hoofdbeeld valt weg, anders staat er een lege kaart. Vóór de stapel opbouwt en vóór de zigzag van Werk.
+function tidyCaseLists(scope = document) {
+  const root = scope.nodeType === 1 ? scope : document;
+  root.querySelectorAll(".werk_grid .w-dyn-item, .dropping-stack__list > .w-dyn-item").forEach((item) => {
+    const img = item.querySelector(".werk_img img, .dropping-stack-card__visual img");
+    if (img && caseImgEmpty(img)) item.remove();
+  });
+}
+
 function initCaseStories(scope = document) {
+  tidyCase(scope);
   caseStories(scope).forEach((s) => { if (!s._case) s._case = createCaseStory(s); });
 }
 
@@ -8589,6 +8659,28 @@ function destroyDurf(c) {
 
 // Wat er al goed moet staan zodra de nieuwe pagina in beeld komt (marquee, kaartenstapel, ogen,
 // reviews). Draait bij een Barba-wissel vóór de opbouw, alleen binnen de nieuwe container.
+// Werkwijze (Blokken): de lijn onder de stappen loopt vol terwijl je erlangs scrolt, stap na stap.
+// Eén tijdlijn over het hele blok: op desktop staan de stappen naast elkaar, op mobiel onder elkaar.
+// De ScrollTrigger hangt aan het blok, dus killPageTriggers ruimt hem op bij een wissel.
+function initBlokStappen(c) {
+  if (!c) return;
+  c.querySelectorAll(".blok_stappen").forEach((wrap) => {
+    if (wrap._stappen) return;
+    const fills = [...wrap.querySelectorAll(".blok_stap_vul")];
+    if (!fills.length) return;
+    if (reducedMotion) {
+      gsap.set(fills, { scaleX: 1 });
+      wrap._stappen = true;
+      return;
+    }
+    const tl = gsap.timeline({
+      scrollTrigger: { trigger: wrap, start: "top 75%", end: "bottom 40%", scrub: true, invalidateOnRefresh: true },
+    });
+    fills.forEach((fill) => tl.fromTo(fill, { scaleX: 0, transformOrigin: "0% 50%" }, { scaleX: 1, ease: "none" }));
+    wrap._stappen = tl;
+  });
+}
+
 function preparePage(container) {
   initMarqueeScrollDirection(container);
   initOffscreenPause(container);
@@ -8596,6 +8688,7 @@ function preparePage(container) {
   initBrandfilm(container);
   initCaseStats(container);
   splitTags(container);
+  tidyCaseLists(container);
   initDroppingCardsStack(container);
   initStackedCardsSlider(container);
   initEyes(container);
@@ -8627,6 +8720,7 @@ function initPage(container, { stickers = true } = {}) {
   initDurf(container || document);
   initParallaxCards(container);
   initPassShrink(container);
+  initBlokStappen(container || document);
   initCaseHover(container);
   markHoverCards(container);
   // Bij de eerste load staat de transitielijst er nog niet op: dan doet initFirstEnter dit
@@ -8904,10 +8998,15 @@ const TR_MAP = [
   ["[data-durf-step] h2:not(.review *), [data-durf-step] .text_main:not(.review *)", "lines"],
   // Basisblokken (Kop, Kop + tekst, 2 kolommen, Drie punten, Opsomming, Tekst + beeld): koppen en tekst
   // vallen per regel in, de blokjes van de opsomming poppen, het beeld veegt open zoals de andere beelden
-  [".is--tussenkop h2, .blok_stack > h2, .blok_stack > .text_main, .blok_split > h2, .blok_split > .text_main, " +
+  [".is--tussenkop h2, .blok_stack > h2, .blok_stack > .text_main, .blok_stack > .text_large, .blok_split > h2, .blok_split > .text_main, " +
    ".blok_punt > h4, .blok_punt > .text_main, .blok_lijst_item > .text_main", "lines"],
   [".blok_dot", "pop"],
   [".blok_beeld", "media", "wipe", "wipe"],
+  // Kaarten (4): elke kaart wordt erop geplakt zoals de resultaten, de tekst erin gaat mee als geheel.
+  // Werkwijze: per stap popt het nummer en valt de tekst per regel in (de lijn: zie initBlokStappen)
+  [".blok_kaart", "media", "slap", "pop"],
+  [".blok_stap_nr", "pop"],
+  [".blok_stap_kop > h5, .blok_stap > .blok_tekst", "lines"],
   [".hero_section h1, .hero_section .text_main, .work_container > h2, .card-stack__item-h, .card-stack__item-p, " +
    ".text_wrap_resultaten h3, .text_wrap_review h2, .faq_wrap .text_wrap h2, .cta_items_wrap .text_main, " +
    ".werk_card > h4, .werk_card > .text_main, .heading_wrap h3, .contact_hero_wrap h2, .contact_list .text_main, ._404 h2, .text_main-2, " +
@@ -8936,7 +9035,32 @@ const TR_MAP = [
    ".rich_text, .document_list_small", "media", "wipe", "wipe"],
 ];
 
+// Nieuwsbrief: het laatste woord van de kop wordt het paarse label ("zeker?", "hoogte"), zoals in het ontwerp.
+// Alleen in een blok met een formulier, en niet als er in Webflow al een label in de kop staat. Vóór het
+// splitsen, zodat de kop-animatie (tag-title) het label erop plakt.
+function labelLastWord(c) {
+  c.querySelectorAll(".cta_items_wrap h2").forEach((h) => {
+    if (!h.closest(".cta_items_wrap")?.querySelector("form")) return;
+    if (h.querySelector(".text-span-2, .name_rotate, [data-tag]")) return;
+    const walker = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
+    let last = null;
+    while (walker.nextNode()) if (walker.currentNode.nodeValue.trim()) last = walker.currentNode;
+    const m = last?.nodeValue.match(/^([\s\S]*?)(\S+)(\s*)$/);
+    if (!m) return;
+    const tag = document.createElement("span");
+    tag.className = "name_rotate";
+    tag.setAttribute("data-tag", "");
+    tag.textContent = m[2];
+    last.nodeValue = m[1];
+    last.after(tag);
+    if (m[3]) tag.after(document.createTextNode(m[3]));
+  });
+}
+
 function applyTrMap(c) {
+  labelLastWord(c);
+  tidyCase(c);
+  tidyCaseLists(c);
   fillCaseStickers(c);
   sizeCaseStickers(c);
   bindCaseStickerResize();

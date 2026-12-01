@@ -2148,6 +2148,11 @@ html.pl-running [data-cookie] {
   border: 1.5px solid var(--_colors---zwart);
 }
 
+/* Op de crème kaart is crème tekst onleesbaar: kop en tags zwart (zoals de vaste kaart is--light) */
+.dropping-stack__list.w-dyn-items > .w-dyn-item:nth-child(4n+4) :is(.dropping-stack-card__h, .dropping-stack-card__words, .dropping-stack-card__p) {
+  color: var(--_colors---zwart);
+}
+
 /* ==========================================================
    CASE STAPPEN: de twee beelden (d, e) bij de stap
    In Webflow staan ze in % van de hoogte van de stap. Een langere tekst (Dynobend) trok beeld d
@@ -2188,4 +2193,34 @@ html.pl-running [data-cookie] {
    zodat de afstand kop-inhoud gelijk is aan die binnen de andere blokken. */
 .regular_section.is--tussenkop + .regular_section {
   margin-top: 0;
+}
+
+/* Werkwijze (Blokken): de paarse lijn onder de stappen start leeg, global.js (initBlokStappen) vult hem
+   bij het scrollen. Zonder beweging: meteen vol. */
+.blok_stap_vul { transform: scaleX(0); transform-origin: 0% 50%; }
+@media (prefers-reduced-motion: reduce) {
+  .blok_stap_vul { transform: none; }
+}
+
+/* Reviews met één review (zoals op de dienstpagina's): de kop staat erboven in plaats van tussen de ballonnen,
+   de ene ballon staat in het midden. Verborgen reviews (Tonen uit) staan niet in de HTML, dus :only-child klopt. */
+.review_wrapper:has(> .review:only-child) {
+  align-items: center;
+}
+@media (min-width: 480px) {
+  .text_wrap_review:has(+ .review_wrapper > .review:only-child) {
+    position: static;
+    margin-bottom: var(--_spacing---section--8);
+  }
+}
+
+/* ==========================================================
+   CASE: lege CMS-velden. global.js (tidyCase) haalt lege onderdelen weg vóór de strook wordt opgemeten;
+   dit zorgt dat ze ook in het allereerste beeld al niet te zien zijn.
+   ========================================================== */
+[data-brandfilm]:not([data-film-1]) .open_vid,
+[data-brandfilm][data-film-1=""] .open_vid,
+.case_stats > .result:has(> h3.w-dyn-bind-empty:first-child, > h4.w-dyn-bind-empty:first-child),
+.review_img:has(> img.w-dyn-bind-empty) {
+  display: none;
 }
