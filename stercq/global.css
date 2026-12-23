@@ -2345,3 +2345,8 @@ html.pl-running [data-cookie] {
 .disclaimer_wrap .text_main.muted {
   color: color-mix(in srgb, var(--_colors---creme, #eeeae1) 60%, transparent);
 }
+
+/* Direct binnen op een anker (/#diensten): de browser zet het blok dan ook onder de menubalk (zie hashTop in global.js) */
+section[id] {
+  scroll-margin-top: 8rem;
+}

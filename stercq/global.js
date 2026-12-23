@@ -107,7 +107,13 @@ function hashTarget(c, hash) {
   try { id = decodeURIComponent(raw); } catch (e) { /* dan zoals hij er staat */ }
   return c.querySelector(`[id="${CSS.escape(id)}"]`);
 }
-const hashTop = (el) => Math.round(el.getBoundingClientRect().top + window.scrollY);
+// Net onder de menubalk, anders valt de kop van het blok erachter. De ondergrens is voor als de balk
+// tijdens een paginawissel even niet te meten is.
+function hashTop(el) {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const bar = Math.max(headerBottomPx(), 4.5 * rem);
+  return Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY - bar - 1.5 * rem));
+}
 
 // ==========================================================
 // VOLGENDE CASE — het kleine kaartje ("Naar volgende case") maakt zich los van de pagina en groeit door naar de
@@ -355,12 +361,18 @@ function initSamePageLinks() {
     const anchor = hashTarget(c, url.hash);
     if (url.hash && !anchor) return;
     e.preventDefault();
+    if (anchor) {
+      // Webflow scrolt zelf ook naar ankers, naar een andere hoogte: die klik niet doorgeven.
+      // Het menu op mobiel sluit normaal op diezelfde klik, dus dat hier doen.
+      e.stopPropagation();
+      closeNavigation();
+    }
     if (document.documentElement.classList.contains("is-transitioning")) return;
     const top = anchor ? hashTop(anchor) : isUpPage(c) ? (lenis ? lenis.limit : document.documentElement.scrollHeight) : 0;
     if (Math.abs(window.scrollY - top) < 2) { bounceHeaderDot(); return; }
     if (lenis) lenis.scrollTo(top, { duration: Math.min(1.6, 0.6 + Math.abs(window.scrollY - top) / 4000), easing: (t) => 1 - Math.pow(1 - t, 4), force: true });
     else window.scrollTo({ top, behavior: reducedMotion ? "auto" : "smooth" });
-  });
+  }, true);   // vangfase: vóór de klik van Webflow
 }
 
 // De hoofdpagina's alvast ophalen als de browser niets te doen heeft: dan is ook de eerste tik op een
@@ -7055,7 +7067,8 @@ function createColorScene(section) {
 // (tekstblokken [data-state-text], beelden [data-state-card]); data-states="none" zet hem uit.
 // Wissel: het woord en de alinea schuiven als regels door hun masker (oud eruit, nieuw erin, in de richting
 // van de scroll), net als elke kop op de site; het icoontje popt eruit en erin; de nieuwe kaart wordt bovenop
-// de stapel geplakt (terug: hij gaat er weer af). "Stercq is..." blijft staan. Geen letter-voor-letter.
+// de stapel geplakt (terug: hij gaat er weer af). Het kopje ("Stercq is...") blijft staan zolang de volgende
+// stand hetzelfde kopje heeft, anders wisselt het mee. Geen letter-voor-letter.
 // Past het blok niet tussen de menubalk en de onderkant van het scherm, dan blijft het een lijst.
 // ==========================================================
 
@@ -7210,8 +7223,11 @@ function createStatePin(wrap) {
     return { h5, word, icon, para, ws, ps, wlines: ws ? ws.lines : word ? [word] : [], lines: ps.length ? ps.flatMap((s) => s.lines) : para };
   });
   const rest = (i) => STATE_ROTS[i % STATE_ROTS.length];
+  // Het kopje bij stand i: standen met dezelfde tekst delen het eerste kopje, dan staat het stil
+  const headText = (p) => (p.h5 ? p.h5.textContent.trim() : "");
+  const headOf = (i) => (parts[i].h5 ? parts.find((p) => p.h5 && headText(p) === headText(parts[i])).h5 : null);
 
-  // Beginstand: alles weg; "Stercq is..." van het eerste blok blijft de vaste kop
+  // Beginstand: alles weg
   parts.forEach((p, i) => {
     if (i > 0 && p.h5) gsap.set(p.h5, { autoAlpha: 0 });
     gsap.set(p.wlines, { yPercent: LINE_OUT });
@@ -7238,6 +7254,12 @@ function createStatePin(wrap) {
       tl.to(o.wlines, { yPercent: up ? -LINE_OUT : LINE_OUT, duration: 0.32, ease: "power3.in" }, 0);
       if (o.icon) tl.to(o.icon, { scale: 0, rotation: -40, duration: 0.26, ease: "back.in(2)" }, 0);
       tl.to(o.lines, { yPercent: up ? -LINE_OUT : LINE_OUT, duration: 0.32, ease: "power3.in", stagger: 0.03 }, 0);
+      const oldHead = headOf(from);
+      const newHead = headOf(i);
+      if (oldHead !== newHead) {
+        if (oldHead) tl.to(oldHead, { autoAlpha: 0, duration: 0.2, ease: "power2.in" }, 0);
+        if (newHead) tl.fromTo(newHead, { autoAlpha: 0, y: 0 }, { autoAlpha: 1, duration: 0.35, ease: "power2.out" }, 0.2);
+      }
     }
     // Kaarten: vooruit worden ze erop geplakt (tot en met i), terug gaan ze er weer af (boven i)
     cards.forEach((c, k) => {
@@ -7293,7 +7315,7 @@ function createStatePin(wrap) {
       tl = gsap.timeline();
       tl.to(o.wlines, { yPercent: -LINE_OUT, duration: 0.32, ease: "power3.in" }, 0);
       if (o.icon) tl.to(o.icon, { scale: 0, rotation: -40, duration: 0.26, ease: "back.in(2)" }, 0);
-      if (o.h5) tl.to(parts[0].h5, { autoAlpha: 0, y: "-0.75rem", duration: 0.3, ease: "power3.in" }, 0);
+      if (o.h5) tl.to(headOf(cur), { autoAlpha: 0, y: "-0.75rem", duration: 0.3, ease: "power3.in" }, 0);
       tl.to(o.lines, { yPercent: -LINE_OUT, duration: 0.32, ease: "power3.in", stagger: 0.03 }, 0.02);
       tl.to(cards.filter((c) => parseFloat(gsap.getProperty(c, "opacity")) > 0.5), { scale: 0, rotation: "+=20", duration: 0.34, ease: "back.in(2)", stagger: { each: 0.04, from: "end" } }, 0.04);
       return tl;
