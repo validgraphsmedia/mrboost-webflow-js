@@ -91,11 +91,23 @@ function restoreScroll(c, y) {
   ScrollTrigger.refresh();
   lenis?.resize();
   const max = lenis ? lenis.limit : document.documentElement.scrollHeight - window.innerHeight;
-  const to = Math.max(0, Math.min(y, max));
+  // y mag ook een functie zijn: dan pas meten als alles op zijn plek staat (zie hashTop)
+  const to = Math.max(0, Math.min(typeof y === "function" ? y() : y, max));
   if (lenis) lenis.scrollTo(to, { immediate: true, force: true });
   else window.scrollTo(0, to);
   ScrollTrigger.update();
 }
+
+// Een link met een anker (het menu: "Diensten" is /#diensten): het blok met die ID op de pagina.
+// Hash zonder zo'n blok (of "#cookies"): null, dan gebeurt er niets bijzonders.
+function hashTarget(c, hash) {
+  const raw = String(hash || "").replace(/^#/, "");
+  if (!raw || !c?.querySelector) return null;
+  let id = raw;
+  try { id = decodeURIComponent(raw); } catch (e) { /* dan zoals hij er staat */ }
+  return c.querySelector(`[id="${CSS.escape(id)}"]`);
+}
+const hashTop = (el) => Math.round(el.getBoundingClientRect().top + window.scrollY);
 
 // ==========================================================
 // VOLGENDE CASE — het kleine kaartje ("Naar volgende case") maakt zich los van de pagina en groeit door naar de
@@ -284,7 +296,8 @@ function updateCurrentNav() {
   const path = window.location.pathname;
   document.querySelectorAll("a[href]").forEach((link) => {
     const href = link.getAttribute("href");
-    if (!href || href.startsWith("#") || link.origin !== window.location.origin) return;
+    // Een anker (/#diensten) is een plek op een pagina, niet de pagina waar je bent
+    if (!href || href.startsWith("#") || link.hash || link.origin !== window.location.origin) return;
     const linkPath = new URL(link.href, window.location.origin).pathname;
     const isCurrent = linkPath === path;
     link.classList.toggle("w--current", isCurrent);
@@ -336,11 +349,14 @@ function initSamePageLinks() {
     if (!raw || raw.startsWith("#") || raw.startsWith("javascript:")) return;
     if (a.matches("[data-stacked-cards-control], [data-navigation-toggle], [role='button'], [data-no-scrolltop]")) return;
     const url = new URL(a.href, location.href);
-    if (url.origin !== location.origin || url.pathname !== location.pathname || url.hash || url.search !== location.search) return;
+    if (url.origin !== location.origin || url.pathname !== location.pathname || url.search !== location.search) return;
+    const c = document.querySelector('[data-barba="container"]');
+    // Een anker op deze pagina ("Diensten" in het menu, op home): er rustig naartoe
+    const anchor = hashTarget(c, url.hash);
+    if (url.hash && !anchor) return;
     e.preventDefault();
     if (document.documentElement.classList.contains("is-transitioning")) return;
-    const c = document.querySelector('[data-barba="container"]');
-    const top = isUpPage(c) ? (lenis ? lenis.limit : document.documentElement.scrollHeight) : 0;
+    const top = anchor ? hashTop(anchor) : isUpPage(c) ? (lenis ? lenis.limit : document.documentElement.scrollHeight) : 0;
     if (Math.abs(window.scrollY - top) < 2) { bounceHeaderDot(); return; }
     if (lenis) lenis.scrollTo(top, { duration: Math.min(1.6, 0.6 + Math.abs(window.scrollY - top) / 4000), easing: (t) => 1 - Math.pow(1 - t, 4), force: true });
     else window.scrollTo({ top, behavior: reducedMotion ? "auto" : "smooth" });
@@ -9356,7 +9372,7 @@ function moveIndicator(url, instant) {
   // [data-nav-link], of anders de links in de desktop-header; links naar "#" tellen niet mee
   const marked = [...document.querySelectorAll("[data-nav-link]")];
   const links = (marked.length ? marked : [...document.querySelectorAll(".header_nav_items_wrapper a")])
-    .filter((a) => a.getAttribute("href") && !a.getAttribute("href").startsWith("#"));
+    .filter((a) => a.getAttribute("href") && !a.getAttribute("href").startsWith("#") && !a.hash);
   const link = links.find((a) => {
     const p = new URL(a.href, window.location.origin).pathname;
     return p === "/" ? path === "/" : path === p || path.startsWith(p + "/");
@@ -10171,7 +10187,12 @@ function initBarba() {
           // terugzetten van de scroll (en splitsen ze tekst van een pagina die niemand meer ziet)
           killPageTriggers(data.current.container);
           data.next.container._restoreY = restoreY;
+          // Naar een anker op de volgende pagina ("Diensten" in het menu): daar binnenkomen
+          // Uit de link zelf: Barba onthoudt een al opgehaalde pagina zonder het anker
+          const hash = data.trigger?.hash || new URL(data.next.url.href, location.href).hash;
+          const anchor = restoreY == null ? hashTarget(data.next.container, hash) : null;
           if (restoreY != null) restoreScroll(data.next.container, restoreY);
+          else if (anchor) restoreScroll(data.next.container, () => hashTop(anchor));
           else resetScroll(data.next.container);
           resetHeaderState(data.next.container);
           // Nu al laden: het klaarzetten hieronder kost toch even, dan lopen die twee tegelijk
@@ -10232,6 +10253,9 @@ async function initFirstEnter(preloader = null) {
   refreshHeaderBar();
   // Met de echte fonts is de pagina net iets anders lang: de Durfladder weer onderaan
   if (isUpPage(c)) resetScroll(c);
+  // Binnengekomen op een anker (/#diensten): de scenes maakten de pagina langer, dus opnieuw naar die plek
+  const anchor = hashTarget(c, location.hash);
+  if (anchor) restoreScroll(c, () => hashTop(anchor));
   applyTrMap(c);
   splitAll(c);
   setInitialStates(c);

@@ -212,6 +212,14 @@ a:has(> .werk_card),
   }
 }
 
+/* Tablet: het schuine woord met zijn sticker naast de kaart, zonder buiten het scherm te komen */
+@media (min-width: 768px) and (max-width: 991px) {
+  ._3_text_wrap .rotated_text h2 {
+    font-size: 3.25rem;
+    line-height: 3.125rem;
+  }
+}
+
 /* Rotate the first two cards in the Webflow editor */
 :is(.wf-design-mode, .w-editor) [data-stacked-cards-item]:nth-child(1) {
   transform: rotate(4deg);
@@ -245,6 +253,16 @@ html.lenis body {
 
 html.is-scroll-locked {
   overflow: clip;
+}
+
+/* Geen scrollbalk: die viel bij elke paginawissel en bij het open menu even weg (overflow: clip hierboven),
+   en dan versprong de hele pagina. Scrollen met muis, trackpad en toetsen blijft gewoon werken. */
+html {
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar {
+  display: none;
 }
 
 /* Barba: geen dubbelklikken tijdens transitie. Eén laag over alles heen (niet "* { pointer-events }": die regel
@@ -2223,4 +2241,107 @@ html.pl-running [data-cookie] {
 .case_stats > .result:has(> h3.w-dyn-bind-empty:first-child, > h4.w-dyn-bind-empty:first-child),
 .review_img:has(> img.w-dyn-bind-empty) {
   display: none;
+}
+
+/* ==========================================================
+   LAYOUTCONTROLE (23 dec): afgesneden koppen en ballonnen, ongelijke dienstkaarten, menuknop en footer
+   ========================================================== */
+
+/* Durfladder: een stickerzone knipt af wat erbuiten valt. Goed voor een hele sectie, maar hier sneed het de
+   koppen ("Berekende brutaliteit") en de review af. De kolom knipt niet meer, en kop en ballon passen erin. */
+.content_wrap_ladder[data-sticker-zone] {
+  overflow: visible;
+  width: 100%;
+  container-type: inline-size;
+}
+
+.content_wrap_ladder h2 {
+  font-size: min(var(--_typography---font-size--h2), 23.5cqi);
+  line-height: 0.92;
+}
+
+.content_wrap_ladder .review {
+  width: 100%;
+  max-width: 23rem;
+}
+
+.content_wrap_ladder .review h5 {
+  font-size: min(var(--_typography---font-size--h5), 12cqi);
+  line-height: 1.06;
+}
+
+@media (min-width: 992px) {
+  .content_wrap_ladder[data-sticker-zone] {
+    padding-left: 0;
+    padding-right: 0;
+  }
+}
+
+@media (min-width: 992px) and (max-width: 1199px) {
+  .content_wrap_ladder .review {
+    padding-left: 1.25rem;
+    padding-right: 1.25rem;
+  }
+}
+
+/* Durfladder op een telefoon: de kop was breder dan het scherm en trok de tekst eronder mee */
+@media (max-width: 479px) {
+  .hero_section.bottom .h1.black.center {
+    font-size: min(var(--_typography---font-size--h1), 20.5vw);
+    line-height: 0.91;
+  }
+}
+
+/* Dienstkaarten: twee naast elkaar en per rij even hoog. Met vier naast elkaar werden het smalle stroken en
+   maakte één lange tekst zijn kaart veel langer dan de rest. (Mobiel blijft onder elkaar, zoals in Webflow.) */
+.blok_kaarten {
+  align-items: stretch;
+}
+
+@media (min-width: 992px) {
+  .blok_kaarten {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .blok_kaart {
+    min-height: 17rem;
+  }
+}
+
+/* Menuknop: altijd op één regel (brak rond 1024px in drieën en viel dan buiten de knop) */
+.header .button-052 {
+  flex-shrink: 0;
+}
+
+.header .button-052__text {
+  white-space: nowrap;
+}
+
+/* Letter-rol: nooit afbreken. Op twee regels schoof de verborgen kopie door de tweede regel heen (footer op tablet) */
+.roll {
+  white-space: nowrap;
+}
+
+/* Footer op tablet: de links passen dan niet meer naast elkaar, dus "Juridisch" mag naar een volgende rij */
+@media (min-width: 480px) and (max-width: 991px) {
+  .list_wrap_footer {
+    flex-wrap: wrap;
+    row-gap: 2rem;
+  }
+}
+
+/* Menu op een liggende telefoon: het logo liep door "Over Stercq" heen */
+@media (min-width: 480px) and (max-width: 639px) {
+  .header_nav_items_wrapper {
+    column-gap: 0.75rem;
+  }
+
+  .header_nav_items_wrapper .nav_item_header {
+    font-size: 0.9375rem;
+  }
+}
+
+/* Footer: de regel met KvK was bijna niet te lezen */
+.disclaimer_wrap .text_main.muted {
+  color: color-mix(in srgb, var(--_colors---creme, #eeeae1) 60%, transparent);
 }
