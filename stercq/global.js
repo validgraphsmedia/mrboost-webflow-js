@@ -2064,6 +2064,7 @@ function initContactForm(scope = document) {
     const form = wrap.querySelector("form");
     const steps = form ? [...form.querySelectorAll("[data-form-step]")] : [];
     if (!steps.length || wrap._contactDestroy) return;
+    dtInBericht(form);
     wrap.classList.add("has-steps");
     const cleanups = [];
     const on = (el, type, fn, opts) => { el.addEventListener(type, fn, opts); cleanups.push(() => el.removeEventListener(type, fn, opts)); };
@@ -4632,14 +4633,15 @@ async function planHeadingStickers(zone, heading, picker, baseW, count) {
   const m = { lines, first: lines[0], last: lines[lines.length - 1], box: stickerTextBox(lines) };
   const mid = { x: (m.box.left + m.box.right) / 2, y: (m.box.top + m.box.bottom) / 2 };
   const blocked = getStickerBlockedRects(zone, zr, heading);
-  // Een sticker raakt de kop hooguit met een hoekje: de letters blijven leesbaar, maar hij hoort er wel bij
+  // Een sticker raakt de kop hooguit met een hoekje: de letters blijven leesbaar, maar hij hoort er wel bij.
+  // Op telefoon nog minder: daar zijn de letters kleiner en dekt een sticker er al snel één af
   const compact = stickerCompact();
   const light = (x, y, w, h, rot) => {
     const fp = stickerFootprint(x, y, w, h, rot);
     return lines.every((l) => {
       const ix = Math.min(fp.right, l.right) - Math.max(fp.left, l.left);
       const iy = Math.min(fp.bottom, l.bottom) - Math.max(fp.top, l.top);
-      return ix <= 0 || iy <= 0 || (ix <= l.h * (compact ? 1 : 0.75) && iy <= l.h * (compact ? 0.5 : 0.45));
+      return ix <= 0 || iy <= 0 || (ix <= l.h * (compact ? 0.4 : 0.75) && iy <= l.h * (compact ? 0.24 : 0.45));
     });
   };
   const forced = zone._stickerForce || [];
@@ -7431,6 +7433,41 @@ function caseStories(scope = document) {
 const caseEmpty = (el) => !el || el.classList.contains("w-dyn-bind-empty") || !el.textContent.trim();
 const caseImgEmpty = (img) => !img || img.classList.contains("w-dyn-bind-empty") || !img.getAttribute("src") ||
   /\/placeholder\.[0-9a-f]+\.svg/.test(img.getAttribute("src"));
+
+// Het werk zelf bovenaan: heeft de case video's, dan speelt er één in het hoofdbeeld, met de play-knop
+// voor de hele film. Beeld 3 eerst, want die is op telefoon verderop niet te zien. Zonder video: de foto.
+function caseHeroFilm(root) {
+  const card = root.querySelector(".case_hero_media .case_card.is--hero");
+  if (!card || card.hasAttribute("data-loop-src")) return;
+  const from = ["c", "b", "a"].map((k) => root.querySelector(`.case_collage .case_card_wrap.is--${k} .case_card`))
+    .find((el) => (el?.getAttribute("data-loop-src") || "").trim());
+  if (!from) return;
+  card.setAttribute("data-loop-src", from.getAttribute("data-loop-src"));
+  const bron = [...root.querySelectorAll(".case_story [data-brandfilm]")].find((el) => (el.getAttribute("data-film-1") || "").trim());
+  if (!bron) return;
+  card.setAttribute("data-brandfilm", "");
+  card.setAttribute("data-film-1", bron.getAttribute("data-film-1"));
+  const naam = root.querySelector(".case_hero h1")?.textContent.trim();
+  if (naam) card.setAttribute("aria-label", `Bekijk de film van ${naam} met geluid`);
+  const knop = root.querySelector(".case_story .open_vid");
+  if (knop && !card.querySelector(".open_vid")) card.prepend(knop.cloneNode(true));
+}
+
+// De vondst (CMS-veld "Verhaal: kop"): de eerste zin staat op de casekaarten en onder de klantnaam, de rest is
+// de kop van het verhaal. Eén zin: dan alleen op de kaarten en als kop van het verhaal, zodat er niets dubbel staat.
+function caseVondst(scope) {
+  scope.querySelectorAll("[data-vondst]").forEach((el) => {
+    if (el._vondst) return;
+    el._vondst = true;
+    const [, eerste, rest] = el.textContent.trim().match(/^(.+?[.!?])\s+(\S.*)$/s) || [];
+    if (eerste) el.textContent = eerste;
+    if (!el.closest(".case_hero")) return;
+    const kop = scope.querySelector(".case_panel.is--intro .case_text > h2");
+    if (rest && kop) kop.textContent = rest;
+    else if (!rest) el.remove();
+  });
+}
+
 function tidyCase(scope = document) {
   const root = scope.nodeType === 1 ? scope : document;
   if (!root.querySelector(".case_story, .case_hero")) return;
@@ -7454,6 +7491,8 @@ function tidyCase(scope = document) {
       hero.classList.remove("w-dyn-bind-empty");
     }
   }
+  caseHeroFilm(root);
+  caseVondst(root);
   // Cijfers
   root.querySelectorAll(".case_stats > .result").forEach((card) => {
     if (caseEmpty(card.querySelector("h1, h2, h3, h4"))) card.remove();
@@ -7485,6 +7524,12 @@ function tidyCaseLists(scope = document) {
   root.querySelectorAll(".werk_grid .w-dyn-item, .dropping-stack__list > .w-dyn-item").forEach((item) => {
     const img = item.querySelector(".werk_img img, .dropping-stack-card__visual img");
     if (img && caseImgEmpty(img)) item.remove();
+  });
+  caseVondst(root);
+  // Casekaarten op home en de dienstpagina's: het adres uit data-case-slug zolang de link leeg is
+  root.querySelectorAll("a[data-case-slug]").forEach((a) => {
+    const slug = a.getAttribute("data-case-slug").trim();
+    if (slug && /^#?$/.test(a.getAttribute("href") || "")) a.setAttribute("href", `/cases/${slug}`);
   });
 }
 
@@ -8413,6 +8458,748 @@ function durfIn(tl, els, at) {
   }, at + i * 0.08));
 }
 
+// ==========================================================
+// DURF-TEST: het kaartenspel van de Durfladder
+// "Doe de durf-test" zuigt de pagina in een schermvullend spel. Je kiest je eigen trede, trekt acht kaarten uit
+// een stapel van 32 (uit elk onderwerp één) en ziet of je antwoorden hetzelfde zeggen. Kaarten, telling en teksten
+// komen uit de map "Durftest Stercq". De uitslag gaat mee naar het contactformulier; antwoorden worden nergens bewaard.
+// Knop: de link met "durf-test" in de tekst, of data-durf-test op een link of knop.
+// Eén paarse tafel en crème kaarten; alles beweegt rustig in GSAP. Draggable: de kaart van de stapel gooien is overslaan.
+// ==========================================================
+// Vragen, opties en punten. Aanpassen kan hier.
+const DT_KAARTEN = [
+  {"id": "EI-01", "category": "eigenheid", "type": "open", "question": "Je krijgt een reclamebord langs de A18. Vijf woorden, geen logo. Wat staat erop?", "followup": "Waar komt datzelfde verhaal nu al terug?", "options": [{"label": "Nog vooral in mijn hoofd.", "points": 0}, {"label": "In één of twee uitingen.", "points": 1}, {"label": "In onze belangrijkste marketinguitingen.", "points": 2}, {"label": "In marketing, verkoop én hoe onze mensen werken.", "points": 3}]},
+  {"id": "EI-02", "category": "eigenheid", "type": "open", "question": "Een klant vertelt op een verjaardag over jouw bedrijf. Wat hoop je dat diegene letterlijk zegt?", "followup": "Hoe weet je of klanten dit ook echt zo ervaren?", "options": [{"label": "Dat is vooral wat ik hoop.", "points": 0}, {"label": "Ik hoor het af en toe.", "points": 1}, {"label": "Meerdere klanten noemen het uit zichzelf.", "points": 2}, {"label": "Het komt terug in klantfeedback én we bouwen er bewust op voort.", "points": 3}]},
+  {"id": "EI-03", "category": "eigenheid", "type": "open", "question": "Je graaft in 2036 een tijdcapsule van je bedrijf op. Welke eigenschap mag er nog precies hetzelfde in zitten?", "followup": "Hoe is die eigenschap vandaag al merkbaar?", "options": [{"label": "We hebben 'm nog niet concreet gemaakt.", "points": 0}, {"label": "Hij staat ergens in ons merkverhaal.", "points": 1}, {"label": "Hij komt zichtbaar terug in meerdere contactmomenten.", "points": 2}, {"label": "Onze mensen, klanten en communicatie laten 'm dagelijks zien.", "points": 3}]},
+  {"id": "EI-04", "category": "eigenheid", "type": "open", "question": "Haal je logo en merkkleuren weg. Welk detail verraadt tóch dat jullie het zijn?", "followup": "Hoe herkenbaar is dat detail voor mensen buiten je organisatie?", "options": [{"label": "Nog lastig aan te wijzen.", "points": 0}, {"label": "Intern herkennen we het.", "points": 1}, {"label": "Klanten herkennen het soms ook.", "points": 2}, {"label": "We gebruiken het consequent en krijgen herkenning terug.", "points": 3}]},
+  {"id": "ON-01", "category": "onderscheid", "type": "open", "question": "Je mag één ding uit je bedrijf op een gigantisch scherm laten zien. Iets waar je klanten wat aan hebben. Wat wordt het?", "followup": "Hoe zichtbaar maak je dit nu voor nieuwe klanten?", "options": [{"label": "Het blijft vooral binnen ons bedrijf.", "points": 0}, {"label": "We vertellen het als iemand ernaar vraagt.", "points": 1}, {"label": "We laten het geregeld zien in onze marketing.", "points": 2}, {"label": "We maken het een herkenbaar onderdeel van onze merkcommunicatie.", "points": 3}]},
+  {"id": "ON-02", "category": "onderscheid", "type": "open", "question": "Een bezoeker krijgt zestig seconden in jouw bedrijf. Naar welke plek neem je 'm als eerste mee?", "followup": "Krijgt iemand die alleen je website of socials ziet ook dat gevoel mee?", "options": [{"label": "Nog nauwelijks.", "points": 0}, {"label": "Een beetje, via foto's of tekst.", "points": 1}, {"label": "Vaak, via concrete verhalen en beelden.", "points": 2}, {"label": "Ja, we laten die eigenheid op meerdere plekken bewust ervaren.", "points": 3}]},
+  {"id": "ON-03", "category": "onderscheid", "type": "open", "question": "Je mag nog maar één verhaal vertellen over waarom iemand juist met jullie in zee gaat. Welk verhaal kies je?", "followup": "Hoe specifiek is dat verhaal in jullie huidige communicatie?", "options": [{"label": "We vertellen vooral wat we aanbieden.", "points": 0}, {"label": "We noemen een paar eigenschappen die bij ons passen.", "points": 1}, {"label": "We laten met concrete voorbeelden zien wat ons eigen maakt.", "points": 2}, {"label": "Onze klanten herkennen en bevestigen juist dát verhaal.", "points": 3}]},
+  {"id": "ON-04", "category": "onderscheid", "type": "open", "question": "Verzin een vergelijking die jullie werk in één klap begrijpelijk maakt. Het gekkere idee mag ook op tafel.", "followup": "Wanneer heb je zo'n onverwachte creatieve vondst voor het laatst echt gebruikt?", "options": [{"label": "Nog nooit of lang geleden.", "points": 0}, {"label": "We hebben ideeën, maar meestal blijft het daarbij.", "points": 1}, {"label": "We hebben dit het afgelopen jaar een keer ingezet.", "points": 2}, {"label": "We testen en gebruiken zulke eigen vondsten geregeld.", "points": 3}]},
+  {"id": "OD-01", "category": "ondernemerschap", "type": "dilemma", "question": "Er is €1.000 experimenteerruimte in je marketingbudget. Je kunt een bewezen campagne opschalen of een nieuwe, onderbouwde invalshoek testen. Waar gaat jouw geld in de praktijk het liefst naartoe?", "options": [{"label": "We gebruiken die ruimte voor de bewezen aanpak.", "points": 0}, {"label": "We zetten een afgebakende test op voor het nieuwe idee.", "points": 3}]},
+  {"id": "OD-02", "category": "ondernemerschap", "type": "dilemma", "question": "Je campagne brengt een onverwachte groep geïnteresseerden binnen. Ze passen bij je ambitie, maar staan nog niet in je plan. Wat doe je doorgaans?", "options": [{"label": "We houden het budget bij de al gekozen doelgroepen.", "points": 0}, {"label": "We onderzoeken hun behoefte en reserveren ruimte voor een kleine gerichte test.", "points": 3}]},
+  {"id": "OD-03", "category": "ondernemerschap", "type": "dilemma", "question": "Een klant vraagt iets wat je nog nooit hebt verkocht, maar twee collega's zien hoe jullie het kunnen maken. De eerste proef is haalbaar. Hoe zit je meestal in zo'n gesprek?", "options": [{"label": "We verkopen vanuit het assortiment dat we nu hebben.", "points": 0}, {"label": "We onderzoeken samen of we met een proef iets nieuws kunnen verkopen.", "points": 3}]},
+  {"id": "OD-04", "category": "ondernemerschap", "type": "dilemma", "question": "Een collega ziet hoe je vijftig handelingen per week kunt besparen met een nieuwe koppeling. Een proef is betaalbaar en omkeerbaar. Welke aanpak herken je?", "options": [{"label": "We houden voorlopig vast aan het proces waarmee iedereen vertrouwd is.", "points": 0}, {"label": "We testen de koppeling op kleine schaal en meten wat die oplevert.", "points": 3}]},
+  {"id": "KW-01", "category": "kwetsbaarheid", "type": "open", "question": "Welke vraag van een potentiële klant verdient eindelijk een eerlijk antwoord op je website?", "followup": "Hoe gaan jullie op dit moment om met zulke vragen?", "options": [{"label": "Ze komen zelden aan bod.", "points": 0}, {"label": "We beantwoorden ze in individuele gesprekken.", "points": 1}, {"label": "We delen antwoorden actief in onze communicatie.", "points": 2}, {"label": "We maken ook de lastige antwoorden makkelijk vindbaar en houden ze actueel.", "points": 3}]},
+  {"id": "KW-02", "category": "kwetsbaarheid", "type": "open", "question": "Welke fout van het afgelopen jaar verdient stiekem een podium, omdat jullie er iets goeds van geleerd hebben?", "followup": "Wat doen jullie met zulke lessen?", "options": [{"label": "We gaan weer verder met het werk.", "points": 0}, {"label": "We bespreken ze intern.", "points": 1}, {"label": "We veranderen onze aanpak en vertellen het waar relevant.", "points": 2}, {"label": "We delen de les bewust met de mensen die er iets aan hebben en laten zien wat er veranderd is.", "points": 3}]},
+  {"id": "KW-03", "category": "kwetsbaarheid", "type": "open", "question": "Een klant geeft je een 7. Welke vraag stel jij om erachter te komen hoe het een 9 kan worden?", "followup": "Hoe vaak zoek je dit soort eerlijke feedback op?", "options": [{"label": "Meestal alleen wanneer iemand zelf iets aangeeft.", "points": 0}, {"label": "Af en toe aan het einde van een opdracht.", "points": 1}, {"label": "Op vaste momenten, en we bespreken de uitkomsten.", "points": 2}, {"label": "We vragen actief door, verbeteren en koppelen terug wat we met de feedback deden.", "points": 3}]},
+  {"id": "KW-04", "category": "kwetsbaarheid", "type": "open", "question": "Je nieuwe collega begint morgen. Wat zou jij diegene graag eerlijk vertellen over hoe het er bij jullie écht aan toegaat?", "followup": "Hoe realistisch is het beeld dat toekomstige collega's nu krijgen?", "options": [{"label": "Ze ontdekken het vooral zodra ze beginnen.", "points": 0}, {"label": "We vertellen erover tijdens het sollicitatiegesprek.", "points": 1}, {"label": "We laten het echte werk en onze mensen vooraf zien.", "points": 2}, {"label": "Dat eerlijke beeld loopt door van vacature en gesprek tot de eerste werkdag.", "points": 3}]},
+  {"id": "OV-01", "category": "overtuiging", "type": "dilemma", "question": "Een interessante aanvraag past nét niet bij het merk of de klanten waarop je je richt. Je kunt je aanbod aanpassen om de opdracht te winnen. Wat doe je meestal?", "options": [{"label": "We passen het aanbod aan, zodat we ruimte houden voor verschillende klanten.", "points": 0}, {"label": "We houden vast aan onze gekozen doelgroep en helpen de aanvrager waar passend verder.", "points": 3}]},
+  {"id": "OV-02", "category": "overtuiging", "type": "dilemma", "question": "Je campagne heeft ruimte voor één boodschap. Een brede boodschap spreekt veel mensen een beetje aan; een heel specifieke boodschap past perfect bij je ideale klanten. Wat kies je meestal?", "options": [{"label": "We houden 'm breed, zodat meerdere doelgroepen zich aangesproken voelen.", "points": 0}, {"label": "We kiezen die specifieke boodschap voor de mensen die het beste bij ons passen.", "points": 3}]},
+  {"id": "OV-03", "category": "overtuiging", "type": "dilemma", "question": "Iedereen heeft het over een nieuw marketingkanaal. Jullie doelen en merkplan wijzen vooralsnog naar iets anders. Welke aanpak herken je?", "options": [{"label": "We starten alvast, zodat we op het nieuwe kanaal aanwezig zijn.", "points": 0}, {"label": "We kiezen het kanaal zodra het aantoonbaar bij de strategie past.", "points": 3}]},
+  {"id": "OV-04", "category": "overtuiging", "type": "dilemma", "question": "Jullie kunnen op de homepage kiezen tussen een brede belofte en een uitgesproken, bewijsbare belofte die precies bij jullie past. Wat zetten jullie meestal bovenaan?", "options": [{"label": "De brede belofte, zodat verschillende kanten van het bedrijf ruimte krijgen.", "points": 0}, {"label": "De specifieke belofte waarop klanten ons kunnen herkennen en aanspreken.", "points": 3}]},
+  {"id": "EW-01", "category": "eigenwijsheid", "type": "meerkeuze", "question": "De volgende campagne komt eraan. Waar begon jullie meest recente campagne-idee?", "options": [{"label": "Bij de aanpak die we al gebruikten.", "points": 0}, {"label": "Bij inspiratie die we hebben aangepast.", "points": 1}, {"label": "Bij een eigen vraag of observatie over onze klanten.", "points": 2}, {"label": "Bij een verrassende eigen vondst die we gericht hebben getoetst.", "points": 3}]},
+  {"id": "EW-02", "category": "eigenwijsheid", "type": "meerkeuze", "question": "Iemand aan tafel zegt: ‘Dat doen we hier eigenlijk altijd zo.’ Wat gebeurt er dan meestal?", "options": [{"label": "We gaan door op de bekende manier.", "points": 0}, {"label": "We praten even over alternatieven.", "points": 1}, {"label": "We onderzoeken of een andere aanpak beter bij het doel past.", "points": 2}, {"label": "We maken ruimte om een kansrijk alternatief echt uit te proberen.", "points": 3}]},
+  {"id": "EW-03", "category": "eigenwijsheid", "type": "meerkeuze", "question": "Wie krijgt bij jullie de ruimte om een idee op tafel te leggen dat de directeur zelf nooit bedacht zou hebben?", "options": [{"label": "Vooral degenen die de keuzes maken.", "points": 0}, {"label": "Mensen uit het marketingteam of vaste adviseurs.", "points": 1}, {"label": "Iedere collega kan meedenken en een voorstel doen.", "points": 2}, {"label": "Ideeën uit verschillende hoeken krijgen structureel een kans om getest te worden.", "points": 3}]},
+  {"id": "EW-04", "category": "eigenwijsheid", "type": "meerkeuze", "question": "Wanneer hebben jullie voor het laatst iets aan de merketing veranderd omdat een klant jullie inzicht liet kantelen?", "options": [{"label": "Daar kan ik geen recent voorbeeld van noemen.", "points": 0}, {"label": "We hebben erover gesproken.", "points": 1}, {"label": "We hebben een concrete aanpassing gedaan.", "points": 2}, {"label": "We zoeken actief zulke inzichten, testen aanpassingen en leren ervan.", "points": 3}]},
+  {"id": "DA-01", "category": "daadkracht", "type": "meerkeuze", "question": "Denk eens aan jullie laatste verdomd goeie merketingidee. Waar is dat idee nu?", "options": [{"label": "In iemands hoofd of een notitie.", "points": 0}, {"label": "Het staat op de planning.", "points": 1}, {"label": "We zijn het aan het maken of testen.", "points": 2}, {"label": "Het is uitgevoerd en we weten wat het ons heeft opgeleverd of geleerd.", "points": 3}]},
+  {"id": "DA-02", "category": "daadkracht", "type": "meerkeuze", "question": "Je ziet een kans om een klantcontact prettiger of slimmer te maken. Hoe ver komt zo'n idee bij jullie gewoonlijk?", "options": [{"label": "We noteren de kans.", "points": 0}, {"label": "We bespreken 'm met de betrokkenen.", "points": 1}, {"label": "We wijzen iemand aan en proberen een verbetering uit.", "points": 2}, {"label": "We voeren de verbetering door, controleren het effect en stellen bij.", "points": 3}]},
+  {"id": "DA-03", "category": "daadkracht", "type": "meerkeuze", "question": "Een creatief idee heeft marketing, verkoop én de mensen op de werkvloer nodig. Hoe krijgen jullie het doorgaans voor elkaar?", "options": [{"label": "Iedere afdeling pakt het op zodra er ruimte is.", "points": 0}, {"label": "Er is overleg, maar het vervolg is vaak nog onduidelijk.", "points": 1}, {"label": "We spreken verantwoordelijkheden en een concreet uitvoeringsmoment af.", "points": 2}, {"label": "We maken het samen, voeren het uit en beoordelen het gezamenlijke resultaat.", "points": 3}]},
+  {"id": "DA-04", "category": "daadkracht", "type": "meerkeuze", "question": "Er doet zich een onverwachte, kansrijke gelegenheid voor die bij je merk past. Hoeveel vaart zit er dan in jullie uitvoering?", "options": [{"label": "We laten het idee vaak eerst een tijdje liggen.", "points": 0}, {"label": "We bespreken het bij het volgende geschikte moment.", "points": 1}, {"label": "We beslissen tijdig en plannen de uitvoering concreet.", "points": 2}, {"label": "We schakelen adequaat, organiseren het werk en evalueren wat het oplevert.", "points": 3}]},
+  {"id": "ME-01", "category": "merketing", "type": "meerkeuze", "question": "Een klant ziet je advertentie, opent je website, belt en krijgt daarna een offerte. Hoe herkenbaar is jullie verhaal onderweg?", "options": [{"label": "Ieder contactmoment heeft vooral zijn eigen aanpak.", "points": 0}, {"label": "De uitstraling is ongeveer gelijk.", "points": 1}, {"label": "Hetzelfde merkverhaal komt in de belangrijkste momenten terug.", "points": 2}, {"label": "De belofte is herkenbaar in communicatie, sales én hoe we het waarmaken.", "points": 3}]},
+  {"id": "ME-02", "category": "merketing", "type": "meerkeuze", "question": "Je vraagt drie willekeurige collega's waarom een klant bij jullie moet zijn. Wat verwacht je te horen?", "options": [{"label": "Waarschijnlijk drie heel verschillende antwoorden.", "points": 0}, {"label": "Ongeveer hetzelfde soort product- of dienstomschrijving.", "points": 1}, {"label": "Een herkenbaar gezamenlijk verhaal, in hun eigen woorden.", "points": 2}, {"label": "Dat verhaal én concrete voorbeelden van hoe zij het waarmaken.", "points": 3}]},
+  {"id": "ME-03", "category": "merketing", "type": "meerkeuze", "question": "De marketing zorgt voor nieuwe aanvragen. Wat weten marketing, sales en de mensen die leveren vervolgens van elkaar?", "options": [{"label": "Ze weten vooral wat er in hun eigen werk gebeurt.", "points": 0}, {"label": "Resultaten worden af en toe gedeeld.", "points": 1}, {"label": "We bespreken samen wat de klant nodig heeft en wat er werkt.", "points": 2}, {"label": "We verbinden die inzichten structureel en verbeteren de volledige klantreis.", "points": 3}]},
+  {"id": "ME-04", "category": "merketing", "type": "meerkeuze", "question": "Een handige AI-tool of automatisering dient zich aan. Hoe maken jullie daarvan iets dat past bij het merk?", "options": [{"label": "We gebruiken losse tools wanneer het uitkomt.", "points": 0}, {"label": "We proberen uit wat er handig is.", "points": 1}, {"label": "We kiezen toepassingen vanuit doelen en merketingplan.", "points": 2}, {"label": "We integreren passende technologie in het proces en toetsen het effect op onze belofte en klantreis.", "points": 3}]},
+];
+const DT_INZICHT = {
+  eigenheid: {"sterkte": "Je benoemt wat je eigen maakt en laat daar al iets van merken.", "stap": "Kies één bewijsbare eigenschap of klantuitspraak en maak die herkenbaar in je homepage, offertes en team.", "waarde": "Meer herkenning en vertrouwen wanneer klanten of toekomstige medewerkers een keuze maken."},
+  onderscheid: {"sterkte": "Je laat concrete eigen vondsten of voorbeelden zien.", "stap": "Maak één foto, video of case van een bijzondere manier van werken die een klant daadwerkelijk helpt.", "waarde": "Een duidelijkere reden om voor jouw bedrijf te kiezen en relevantere aanvragen."},
+  ondernemerschap: {"sterkte": "Je maakt ruimte voor onderbouwde commerciële experimenten.", "stap": "Kies één kans, stel een beperkte proef met budget, doel en stop-/leercriterium op.", "waarde": "Nieuwe doelgroepen, verkoopmogelijkheden of tijdwinst ontdekken zonder onbeheerste risico's."},
+  kwetsbaarheid: {"sterkte": "Je durft vragen serieus te beantwoorden en te leren van feedback.", "stap": "Beantwoord één lastige, relevante klantvraag eerlijk op de website of in het verkoopgesprek.", "waarde": "Meer vertrouwen en aanvragen of sollicitaties met beter passende verwachtingen."},
+  overtuiging: {"sterkte": "Je maakt keuzes die passen bij je merk en de mensen die je wilt bereiken.", "stap": "Schrijf één specifieke, bewijsbare belofte voor je ideale klant en pas die in een uiting toe.", "waarde": "Betere herkenning bij mensen die echt bij je passen en kans op beter passende leads."},
+  eigenwijsheid: {"sterkte": "Je geeft andere ideeën of nieuwe inzichten ruimte.", "stap": "Nodig iemand uit het team of een klant uit om een bestaande campagne of aanname ter discussie te stellen. Test één concrete vondst.", "waarde": "Fris creatief materiaal en uitingen die beter aansluiten op echte klantbehoeften."},
+  daadkracht: {"sterkte": "Je vertaalt ideeën al naar acties en leert van uitvoering.", "stap": "Kies één kansrijk idee, wijs een verantwoordelijke aan, bepaal de eerstvolgende leverdatum en meetpunt.", "waarde": "Minder ideeën die blijven liggen en sneller leren welke uitvoering werkt."},
+  merketing: {"sterkte": "Je verbindt het merk aan gedrag, marketing en andere contactmomenten.", "stap": "Leg advertentie, website, telefoon/offerte en dienstverlening naast elkaar. Kies één overgang waar je dezelfde belofte duidelijker laat terugkomen.", "waarde": "Meer samenhang in de klantreis, kans op vertrouwen en betere conversie."},
+};
+// Trekking en telling. Grenzen per trede: thresholds.
+const DurfScore = (() => {
+  var CONFIG = {
+    /* ondergrens per trede 1 t/m 6, op een totaal van 24. Hier kalibreren. */
+    thresholds: [0, 4, 8, 12, 16, 20],
+    cardsPerRound: 8,
+    minScored: 6,
+    categories: ['eigenheid', 'onderscheid', 'ondernemerschap', 'kwetsbaarheid',
+      'overtuiging', 'eigenwijsheid', 'daadkracht', 'merketing']
+  };
+
+  function shuffle(list, rng) {
+    var a = list.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(rng() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  /* 32 kaart-id's: eerst één per categorie (gehusseld), daarna de overige 24. */
+  function buildDeck(cards, rng) {
+    rng = rng || Math.random;
+    var picked = CONFIG.categories.map(function (cat) {
+      var pool = cards.filter(function (c) { return c.category === cat; });
+      return pool[Math.floor(rng() * pool.length)].id;
+    });
+    var rest = cards.map(function (c) { return c.id; })
+      .filter(function (id) { return picked.indexOf(id) === -1; });
+    return shuffle(picked, rng).concat(shuffle(rest, rng));
+  }
+
+  /* answers: [{id, option}] ; option is de index, null = overgeslagen */
+  function validAnswers(answers, cards) {
+    var seen = {}, out = [];
+    (Array.isArray(answers) ? answers : []).forEach(function (a) {
+      if (!a || typeof a.id !== 'string' || seen[a.id]) return;
+      var card = cards.filter(function (c) { return c.id === a.id; })[0];
+      if (!card || !Number.isInteger(a.option) || a.option < 0 || a.option >= card.options.length) return;
+      seen[a.id] = true;
+      var o = card.options[a.option];
+      out.push({ id: card.id, category: card.category, question: card.question,
+        followup: card.followup || null, label: o.label, points: o.points });
+    });
+    return out.slice(0, CONFIG.cardsPerRound);
+  }
+
+  function levelFor(score) {
+    var level = 1;
+    for (var i = 0; i < CONFIG.thresholds.length; i++) {
+      if (score >= CONFIG.thresholds[i]) level = i + 1;
+    }
+    return level;
+  }
+
+  function scoreRound(answers, cards) {
+    var list = validAnswers(answers, cards);
+    var n = list.length;
+    var points = list.reduce(function (s, a) { return s + a.points; }, 0);
+    if (n < CONFIG.minScored) {
+      return { n: n, points: points, score: null, level: null, indicative: false, answers: list };
+    }
+    var score = n === CONFIG.cardsPerRound ? points : Math.round(points / (n * 3) * 24);
+    return { n: n, points: points, score: score, level: levelFor(score),
+      indicative: n < CONFIG.cardsPerRound, answers: list };
+  }
+
+  var WORDS = ['', 'Eén', 'Twee', 'Drie', 'Vier', 'Vijf'];
+
+  function compare(self, level) {
+    if (!level || !(self >= 1 && self <= 6)) return null;
+    var d = self - level;
+    if (d > 0) {
+      return { d: d,
+        title: WORDS[d] + (d === 1 ? ' trede' : ' treden') + ' vol kansen.',
+        line: 'Je dacht trede ' + self + '. Je antwoorden wijzen op trede ' + level + '.',
+        extra: 'Aan ambitie ontbreekt het je duidelijk niet. Tijd om de buitenwereld daar nog meer van te laten merken.' };
+    }
+    if (d < 0) {
+      return { d: d, title: 'Daar zit meer lef in dan je dacht.',
+        line: 'Je dacht trede ' + self + '. Je antwoorden wijzen op trede ' + level + ': ' +
+          ['', 'één', 'twee', 'drie', 'vier', 'vijf'][-d] + (d === -1 ? ' trede' : ' treden') + ' hoger.',
+        extra: '' };
+    }
+    return { d: 0, title: 'Potdomme, goed ingeschat.',
+      line: 'Jij dacht trede ' + self + ' en je antwoorden zeggen hetzelfde.', extra: '' };
+  }
+
+  function lower(s) { return s.charAt(0).toLowerCase() + s.slice(1); }
+
+  /* Drie vaste inzichten op basis van gekozen antwoorden. */
+  function insights(result, table) {
+    var list = result.answers.slice().sort(function (a, b) {
+      return CONFIG.categories.indexOf(a.category) - CONFIG.categories.indexOf(b.category);
+    });
+    if (!list.length) return { blocks: [], note: '' };
+    var best = list[0];
+    list.forEach(function (a) { if (a.points > best.points) best = a; });
+
+    if (result.score === null) {
+      return { note: '', blocks: [{
+        title: best.points >= 2 ? 'Hier toon je al lef' : 'Hier kun je beginnen',
+        text: best.points >= 2 ? table[best.category].sterkte : table[best.category].stap,
+        basis: best }] };
+    }
+
+    var weak = null;
+    list.forEach(function (a) {
+      if (a.category !== best.category && (!weak || a.points < weak.points)) weak = a;
+    });
+    var all3 = list.every(function (a) { return a.points === 3; });
+    var allHigh = list.every(function (a) { return a.points >= 2; });
+    var blocks = [{
+      title: best.points >= 2 ? 'Hier toon je al lef' : 'Hier kun je beginnen',
+      text: best.points >= 2 ? table[best.category].sterkte : table[best.category].stap,
+      basis: best
+    }];
+    if (weak) {
+      blocks.push({ title: allHigh ? 'Hier kun je verder bouwen' : 'Hier ligt nog een kans',
+        text: (all3 ? 'Probeer dit eens als experiment. ' : '') + table[weak.category].stap,
+        basis: weak });
+      blocks.push({ title: 'Wat kan dat je opleveren?',
+        text: 'Mogelijk levert die stap dit op: ' + lower(table[weak.category].waarde),
+        basis: weak });
+    }
+    var note = weak && weak.points === best.points
+      ? 'Je onderwerpen komen vergelijkbaar uit. Zie deze twee als voorbeelden, niet als rangorde.' : '';
+    return { blocks: blocks, note: note };
+  }
+
+  var api = { CONFIG: CONFIG, buildDeck: buildDeck, validAnswers: validAnswers,
+    levelFor: levelFor, scoreRound: scoreRound, compare: compare, insights: insights };
+  return api;
+})();
+const DT_LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 365.05 119.81" aria-hidden="true" focusable="false"><path fill="#eeeae1" d="M353.6,64.88c-1.7-.45-3.42-.68-5.1-.68-3.32,0-6.46.92-9.08,2.6V26.93c0-2.58-1.04-5.06-2.89-6.87-1.8-1.76-4.21-2.74-6.72-2.74-.07,0-.14,0-.21,0l-8.55.19c-2.09.05-4.02.76-5.59,1.94-4.26-1.83-9.61-3.03-16.29-3.03-.28,0-.56,0-.85,0-12.98.19-23.99,6.64-30.56,16.69-5.88-10.09-16.73-16.58-29.34-16.58-.65,0-1.3.02-1.95.05-.63-.03-1.26-.05-1.89-.05-7.81,0-15.2,2.39-21.38,6.8-1.15-2.85-4.09-6.31-11.6-6.31-2.86,0-6.16.35-9.06.96-1.68.35-3.2.78-4.57,1.3-1.62-1.24-3.64-1.97-5.81-1.97,0,0-8.31-.02-8.31-.02-2.54,0-4.98,1.01-6.78,2.81-1.81,1.8-2.82,4.25-2.82,6.8v2.75c-6.59-8.35-16.36-12.81-29.05-13.25-.47-.02-.94-.02-1.41-.02-9.19,0-17.58,3.12-24.06,8.51-.38-1.8-1.27-3.48-2.59-4.81-1.8-1.81-4.25-2.83-6.81-2.83h-5.81s-.05-7.4-.05-7.4c-.04-4.83-3.64-8.88-8.43-9.46-2.11-.26-4.12-.39-6.14-.39s-4.04.13-6.14.39c-4.78.59-8.38,4.63-8.42,9.44l-.07,7.11-1-.03c-.09,0-.18,0-.27,0-2.49,0-4.88.97-6.67,2.7-.71.69-1.3,1.47-1.76,2.32-7.28-4.77-15.31-5.42-20.97-5.46h-.38c-6.08,0-15.08.74-23.13,7.15C4.98,28.48,1.25,35.99,1.1,43.7c-.1,5.18,1.36,10,4.18,14.02-.87.44-1.68,1.01-2.39,1.7-1.85,1.81-2.89,4.28-2.89,6.87v4.45c0,.8.1,1.6.3,2.38,2.6,10.18,9.86,17.92,19.9,21.26,5.09,1.69,10.57,2.58,15.86,2.58h0c11.03,0,20.68-3.8,27.16-10.7,1.39-1.48,2.55-3.06,3.5-4.74,3.01,8.6,10.83,14.46,20.45,14.51,0,0,14.2.07,14.22.07,4.49,0,8.26-3.09,9.31-7.27.24.18.47.36.72.54,6.9,4.91,15.34,7.62,23.77,7.62,7.39,0,14.56-2.03,20.75-5.86,3.22-1.99,5.99-4.49,8.3-7.42v2.88c0,2.57,1.03,5.03,2.85,6.83,1.8,1.78,4.23,2.78,6.75,2.78.04,0,9.69-.11,9.69-.11,5.25-.06,9.49-4.33,9.5-9.59l.06-31.45.97-5.39c.33-1.41,1.33-3.6,4.25-3.74-.79,3.41-1.16,6.95-1.04,10.52.31,9.29,1.77,20,10.25,28.96,7.01,7.41,17.07,11.49,28.32,11.49,2.19,0,4.42-.16,6.61-.47,11.03-1.58,19.96-7.48,25.15-16.05.48.72.99,1.43,1.54,2.13.23.29.48.57.74.84l5.11,5.1c.29.29.61.57.94.82,6.51,4.99,14.56,7.63,23.29,7.63,3.13,0,6.31-.35,9.46-1.03.65-.14,1.27-.3,1.89-.48l.02,14.81c0,5.3,4.31,9.59,9.6,9.59h9.59c5.3,0,9.6-4.3,9.6-9.6v-15.82c2.59,1.63,5.72,2.56,9.16,2.56h0c.5,0,1-.02,1.49-.06,7.89-.65,14.15-6.57,14.89-14.08.84-8.57-3.83-15.94-11.35-17.93Z"/><g fill="#111"><path d="M319.85,35.14c-4.79-7.16-13.08-9.25-21.61-9.13-16.17.24-27.54,13.38-27.58,29.5-.02,7.44,1.06,15.04,5.8,21.03l5.11,5.1c7.04,5.4,16.19,6.72,24.86,4.84,5.61-1.22,9.57-4.75,13.5-9.02l.05,32.73h9.59V26.91s-8.54.19-8.54.19l-1.18,8.05ZM310.34,75.75c-7.42,4.35-17.18,3.35-23.34-2.67-5.13-5.02-6.36-11.99-6.04-18.88.45-9.63,6.98-18.1,16.45-19.14,9.31-1.01,17.24,2.98,20.68,11.56,4.14,10.31,1.77,23.54-7.76,29.12Z"/><path d="M134.64,25.98c-12.95-.45-24.27,7.25-27.61,19.86-3.41,12.88-1.15,27.94,9.74,35.69,10.03,7.14,23.48,7.87,33.9,1.42,6.13-3.79,9.5-9.72,10.93-16.63l-10.25.1c-1.23,5.61-4.83,8.96-9.7,10.74-6.4,2.34-13.99,1.44-19.27-3.11-4.45-3.84-6.39-9.6-6.3-15.38l46.55-.11c.6-8.29-1.18-16.62-6.05-22.86-5.48-7.03-13.38-9.42-21.94-9.72ZM116.6,50.4c.98-8.28,7.14-14.42,15.31-15.5,1.87-.25,3.61-.85,5.45.1,7.91.75,13.87,6.67,14.59,15.3l-35.35.11Z"/><path d="M188.25,29.9l-4.86,4.63-1.47-7.62-8.29-.02v59.7s9.59-.11,9.59-.11l.06-32.29,1.15-6.43c1.65-7.62,8.18-12.36,16.12-11.31.85.11,3.34.15,3.51-.83.48-2.8.4-5.91.06-8.54-.13-.96-12.36-.51-15.86,2.82Z"/><path d="M350.92,74.15c-2.92-.77-5.59-.29-7.31,1.28-1.8,1.63-2.26,4.03-1.86,6.85.51,3.59,3.93,5.29,7.31,5.02,3.05-.25,5.82-2.45,6.11-5.44.31-3.14-.75-6.78-4.24-7.7Z"/><path d="M244.35,76.26c-7.9,4.08-17.82,2.43-23.36-5.41-5.72-8.09-5.47-19.17-.78-27.37,3.44-6,9.47-8.51,16.03-8.54,7.85-.04,14.52,4.63,15.71,12.75l10.5.13c-1.46-13.33-12.77-22.58-26.17-21.61-17.28-1.13-30.19,13.04-29.62,29.92.28,8.44,1.51,16.21,7.63,22.69,6.7,7.08,16.85,9.5,26.6,8.11,11.45-1.64,20.19-9.72,21.61-21.28l-10.51.2c-1.2,4.53-3.53,8.29-7.63,10.41Z"/><path d="M20.38,44.09c-.18-1.81.52-4.65,2.31-6.03,5.85-4.52,14.8-5.03,20.87-.93,2.87,1.94,4.37,4.7,5.16,7.94,3.21.4,6.27.35,9.77,0,.32-5.49-2.39-10.2-6.45-13.65-4.99-4.23-11.26-5.32-17.74-5.35-6.46-.04-12.36.98-17.47,5.06-7.26,5.78-8.99,17.23-1.62,23.59,5.12,4.43,12.34,4.98,18.78,6.08,6.69,1.15,14.49.42,16.07,7.45.6,2.67-.43,5.69-3.28,7.5-6.78,4.31-16.42,3.98-23.08-.69-2.85-2-3.9-5.27-4.39-8.55l-9.93-.24v4.45c1.77,6.91,6.51,12.16,13.62,14.52,11.16,3.7,25.06,2.88,33-5.58,3.09-3.29,4.12-7.07,3.98-11.51-.73-23.22-38.32-11.13-39.59-24.07Z"/><path d="M84.72,71.36l.08-35.6,15.26-.06.05-8.87h-15.34s-.12-16.93-.12-16.93c-3.41-.42-6.54-.42-9.94,0l-.16,16.89-10.78-.3-.06,9.24,10.81.04.23,37.8c.04,7.28,5.01,12.81,12.24,12.85l14.17.07.18-8.83c-9.09.09-16.64,1.18-16.62-6.31Z"/></g></svg>';
+const DT_TREDEN = [
+  ["Lekker van start.", "Mooi, het begin is er. Tijd om meer van je eigen smoel te laten zien. Er zit ongetwijfeld iets in jouw bedrijf waar mensen graag meer van zien."],
+  ["Voorzichtig eigenwijs.", "Er begint wat te borrelen. Geef die eigenheid vaker een podium. Wat bij je past, mag best wat harder naar buiten."],
+  ["Hé, waar ken ik jou van?", "Je laat al op meerdere plekken iets van jezelf zien. De volgende kans: zorgen dat mensen ook precies weten waarom ze bij jóú moeten zijn."],
+  ["Kleur bekennen.", "Je begint duidelijke keuzes te maken. Laat die nog vaker terugkomen in je marketing, verkoop en de rest van je organisatie."],
+  ["Berekende brutaliteit.", "Je zoekt de grenzen bewust op en hebt een reden om dat te doen. Welke kans kun je nu pakken die ook over een jaar nog iets oplevert?"],
+  ["Durf in je donder.", "Potdomme, er zit lef in jouw antwoorden. Blijf toetsen of dat lef ook het gewenste effect heeft. Want er valt altijd nog iets moois te bedenken."],
+];
+const DT_BEWAAR = "stercq-durf";
+const DT_RIGHT = "M4 12h15M12.5 5.5 19 12l-6.5 6.5";
+const DT_AANTAL = DurfScore.CONFIG.cardsPerRound;
+let dt = null;
+
+const dtMaak = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+const dtKnop = (cls, text, onClick) => {
+  const b = dtMaak("button", cls, text);
+  b.type = "button";
+  if (onClick) b.addEventListener("click", onClick);
+  return b;
+};
+// Stickers uit de eigen bibliotheek van de site. Niet gevonden = gewoon geen sticker
+const dtPlak = (cls, zoek) => {
+  const src = zoek === "remi" ? document.querySelector("[data-durf-rail] > img")?.currentSrc : getStickerSources().find((x) => x.src?.includes(zoek))?.src;
+  if (!src) return null;
+  const i = dtMaak("img", `dt_sticker ${cls}`);
+  i.alt = "";
+  i.draggable = false;
+  i.src = src;
+  return i;
+};
+const dtPijl = () => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${DT_RIGHT}" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
+const dtSmall = () => window.innerWidth < 768;
+const dtMidden = (el) => { const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width }; };
+const dtTl = (vars = {}) => { const tl = gsap.timeline(vars); dt.tls.add(tl); return tl; };
+
+// Contactknop in de stijl van de site
+function dtContact(tpl, label) {
+  const b = bfCloseButton(tpl), a = document.createElement("a");
+  [...b.attributes].forEach((x) => { if (x.name !== "type" && x.name !== "aria-label") a.setAttribute(x.name, x.value); });
+  a.append(...b.childNodes);
+  a.classList.remove("bf_close");
+  a.classList.add("dt_contact");
+  a.href = "/contact";
+  a.querySelectorAll(".button-052__text").forEach((t) => { t.textContent = label; });
+  a.querySelectorAll(".button-052__icon").forEach((i) => { i.innerHTML = dtPijl(); });
+  return a;
+}
+
+// Achterkant van een kaart
+function dtRug(cls) {
+  const e = dtMaak("div", `dt_rug ${cls || ""}`);
+  e.setAttribute("aria-hidden", "true");
+  e.innerHTML = DT_LOGO;
+  return e;
+}
+
+// De zes treden naast elkaar: bij het begin kies je er een, bij de uitslag lopen ze op tot jouw trede
+function dtRij(tag) {
+  const rij = dtMaak("div", "dt_rij");
+  DT_TREDEN.forEach(([naam], i) => {
+    const k = tag === "button" ? dtKnop("dt_trede") : dtMaak("div", "dt_trede");
+    k.append(dtMaak("b", "", i + 1), dtMaak("span", "", naam));
+    rij.append(k);
+  });
+  return rij;
+}
+
+// Het spel staat één keer op de body, buiten Barba
+function dtScene() {
+  if (dt) return dt;
+  const el = dtMaak("div", "dt");
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-modal", "true");
+  el.setAttribute("aria-label", "De durf-test");
+  el.innerHTML = '<div class="dt_start"><h2 class="dt_titel" tabindex="-1"><span>Hoe hoog durf jij?</span></h2><p class="dt_sub">Kies de trede waarop jouw merk nu staat. Straks zie je of je antwoorden hetzelfde verhaal vertellen.</p></div>'
+    + '<div class="dt_spel" data-lenis-prevent></div><div class="dt_uitslag" data-lenis-prevent></div><div class="dt_ring" aria-hidden="true"></div>'
+    + '<div class="dt_kop"><span aria-hidden="true">Durf-test</span></div><div class="dt_live" aria-live="polite"></div>';
+  document.body.appendChild(el);
+  const q = (s) => el.querySelector(s);
+  const s = dt = {
+    el, tpl: bfButtonTemplate(), start: q(".dt_start"), titel: q(".dt_titel"), sub: q(".dt_sub"), spel: q(".dt_spel"), uitslag: q(".dt_uitslag"), ring: q(".dt_ring"), kop: q(".dt_kop"), live: q(".dt_live"),
+    sluit: dtKnop("dt_link", "Sluiten", () => dtClose()), rij: dtRij("button"), open: false, pagina: null, fase: "dicht", drags: [], plak: [], tls: new Set(),
+  };
+  s.kop.append(s.sluit);
+  s.start.append(s.rij);
+  s.rij.setAttribute("role", "group");
+  s.rij.setAttribute("aria-label", "Op welke trede staat jouw merk volgens jou?");
+  s.treden = [...s.rij.children];
+  s.treden.forEach((k, i) => {
+    k.setAttribute("aria-label", `Trede ${i + 1}: ${DT_TREDEN[i][0]}`);
+    k.addEventListener("click", () => dtKies(i));
+  });
+  el.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); dtClose(); return; }
+    if (e.repeat && e.key === "Enter" && e.target.tagName !== "TEXTAREA") { e.preventDefault(); return; }
+    if (e.key !== "Tab") return;
+    const vak = s.fase === "kiezen" ? s.start : s.fase === "uitslag" ? s.uitslag : s.spel;
+    const f = [...vak.querySelectorAll("a, button, textarea, summary"), s.sluit].filter((x) => !x.disabled && x.offsetParent !== null);
+    const i = f.indexOf(document.activeElement);
+    // Vanaf de tekst met focus (vraag, titel) loopt de browser zelf goed
+    if (i < 0 && !e.shiftKey && vak.contains(document.activeElement)) return;
+    e.preventDefault();
+    f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
+  });
+  el.addEventListener("wheel", (e) => { if (!e.target.closest(".dt_uitslag, .dt_spel")) e.preventDefault(); }, { passive: false });
+  // De kaart kantelt een klein beetje mee met de muis
+  if (window.matchMedia("(hover: hover) and (pointer: fine)").matches && !reducedMotion) {
+    el.addEventListener("pointermove", (e) => {
+      if (s.fase !== "vraag" || !s.kantel) return;
+      s.kantel.y((e.clientX / window.innerWidth - 0.5) * 7);
+      s.kantel.x((e.clientY / window.innerHeight - 0.5) * -5);
+    });
+  }
+  window.addEventListener("resize", () => { if (s.open && s.kaart) dtPas(s.kaart); if (s.open && s.fase === "uitslag") dtTitelPas(); });
+  return s;
+}
+
+// De vraag zo groot als de kaart toelaat
+function dtPas({ voor, tekst, veld }) {
+  tekst.style.fontSize = "";
+  // Van de bovenkant van de vraag tot de rand of het invulveld
+  const ruimte = voor.clientHeight - parseFloat(getComputedStyle(voor).paddingBottom) - tekst.offsetTop - (veld ? veld.offsetHeight + 20 : 0);
+  let maat = parseFloat(getComputedStyle(tekst).fontSize);
+  while ((tekst.offsetHeight > ruimte || tekst.scrollWidth > tekst.clientWidth) && maat > 14) { maat -= 0.5; tekst.style.fontSize = `${maat}px`; }
+}
+
+// De naam van je trede op één regel (op de telefoon mag hij breken)
+function dtTitelPas() {
+  const h = dt.uitslag.querySelector(".dt_titel");
+  if (!h) return;
+  h.style.fontSize = "";
+  let maat = parseFloat(getComputedStyle(h).fontSize);
+  while (h.firstChild.offsetWidth > h.parentElement.clientWidth && maat > 32) { maat -= 2; h.style.fontSize = `${maat}px`; }
+}
+
+function dtNieuweKaart(n) {
+  const kaart = DT_KAARTEN.find((k) => k.id === dt.deck[n - 1]);
+  const el = dtMaak("div", "dt_kaart"), tilt = dtMaak("div", "dt_tilt"), flip = dtMaak("div", "dt_flip"), voor = dtMaak("div", "dt_voor"), kop = dtMaak("h3", "dt_thema"), tekst = dtMaak("p", "dt_vraag", kaart.question), tel = dtMaak("span", "dt_tel", n);
+  tel.setAttribute("aria-hidden", "true");
+  tekst.id = "dt-vraag";
+  tekst.tabIndex = -1;
+  kop.append(tel, dtMaak("span", "", kaart.category));
+  voor.append(kop, tekst);
+  let veld = null;
+  if (kaart.type === "open") {
+    veld = dtMaak("textarea", "dt_schrijf");
+    veld.rows = 2;
+    veld.maxLength = 300;
+    veld.placeholder = "Schrijf het erop. Leeg laten mag.";
+    veld.setAttribute("aria-label", "Jouw antwoord. Leeg laten mag, het telt niet mee.");
+    veld.autocomplete = "off";
+    voor.append(veld);
+  }
+  flip.append(voor, dtRug("is--achter"));
+  tilt.append(flip);
+  el.append(tilt);
+  return { data: kaart, el, tilt, flip, voor, tekst, veld };
+}
+
+// De antwoorden als rustige lijst
+function dtKeuze(k, n) {
+  const s = dt, d = k.data, delen = [];
+  s.keuze.textContent = "";
+  s.keuze.setAttribute("aria-labelledby", d.followup ? "dt-vervolg" : "dt-vraag");
+  if (d.followup) { const f = dtMaak("p", "dt_vervolg", d.followup); f.id = "dt-vervolg"; delen.push(f); }
+  k.opties = d.options.map((o, i) => {
+    const b = dtKnop("dt_optie", null, () => dtAntwoord(i));
+    b.append(dtMaak("span", "", o.label));
+    b.insertAdjacentHTML("beforeend", dtPijl());
+    delen.push(b);
+    return b;
+  });
+  const voet = dtMaak("div", "dt_voet");
+  k.over = dtKnop("dt_link", "Sla over", () => dtAntwoord(null));
+  k.over.setAttribute("aria-label", "Sla deze kaart over");
+  voet.append(dtMaak("span", "", `${n} van ${DT_AANTAL}`), k.over);
+  delen.push(voet);
+  s.keuze.append(...delen);
+  k.delen = delen;
+}
+
+// Onder de bovenste kaart zie je de rest van de stapel, steeds een laagje minder
+function dtStapel(over) {
+  const s = dt;
+  s.randen.forEach((r, i) => gsap.to(r, { autoAlpha: i < over ? 1 : 0, x: 0, y: 0, duration: reducedMotion ? 0 : 0.4 }));
+}
+
+function dtKies(i) {
+  const s = dt;
+  if (s.fase !== "kiezen") return;
+  s.fase = "beweegt";
+  s.zelf = i + 1;
+  s.live.textContent = `Jij denkt trede ${i + 1}. Je krijgt acht kaarten.`;
+  s.spel.innerHTML = '<div class="dt_slot"><div class="dt_rand"></div><div class="dt_rand"></div><div class="dt_rand"></div></div><div class="dt_keuze" role="group"></div>';
+  s.slot = s.spel.firstElementChild;
+  s.keuze = s.spel.lastElementChild;
+  s.randen = [...s.slot.children];
+  s.el.classList.add("is--spel");
+  if (reducedMotion) { s.start.style.display = "none"; return dtTrek(); }
+  const k = s.treden[i], van = dtMidden(k), naar = dtMidden(s.slot), tl = dtTl();
+  k.classList.add("is--aan");
+  gsap.set(s.randen, { autoAlpha: 0, x: (j) => -14 * (j + 1), y: (j) => -14 * (j + 1) });
+  // De rest zakt weg; jouw kaart gaat naar de plek van de stapel en draait daar om tot de eerste vraag
+  tl.to(s.treden.filter((x) => x !== k), { y: 60, autoAlpha: 0, duration: 0.45, ease: "power2.in", stagger: { each: 0.03, from: i } }, 0.12);
+  tl.to([s.titel, s.sub], { y: -24, autoAlpha: 0, duration: 0.4, ease: "power2.in" }, 0.12);
+  tl.to(k, { x: naar.x - van.x, y: naar.y - van.y, scale: naar.w / van.w, duration: 0.85, ease: "power3.inOut" }, 0.35);
+  tl.to(k, { rotationY: 90, transformPerspective: 5000, duration: 0.35, ease: "power2.in" }, 0.85);
+  tl.call(() => { s.start.style.display = "none"; dtTrek(null, true); }, null, 1.2);
+}
+
+// Een nieuwe kaart draait om. oud = de vorige kaart, die van de stapel schuift
+function dtTrek(oud, eerste) {
+  const s = dt, n = ++s.beurt, k = dtNieuweKaart(n);
+  s.fase = "beweegt";
+  s.kaart = k;
+  if (oud) oud.el.before(k.el); else s.slot.append(k.el);
+  dtPas(k);
+  const klaar = () => {
+    s.fase = "vraag";
+    s.spel.style.overflowY = s.spel.scrollHeight > s.spel.clientHeight + 4 ? "auto" : "hidden";
+    s.live.textContent = `Kaart ${n} van ${DT_AANTAL}.`;
+    k.tekst.focus({ preventScroll: true });
+    dtSleep(k);
+  };
+  s.spel.style.overflowY = "hidden";
+  if (reducedMotion) { oud?.el.remove(); dtKeuze(k, n); s.spel.scrollTop = 0; dtStapel(Math.min(3, DT_AANTAL - n)); return klaar(); }
+  s.kantel = null;
+  const tl = dtTl(), t = oud ? 0.38 : 0;
+  gsap.set(k.flip, { rotationY: eerste ? -90 : 180 });
+  if (oud) {
+    const weg = s.slot.getBoundingClientRect();
+    tl.to(oud.el, { x: oud.kant * (oud.kant < 0 ? weg.right + 60 : window.innerWidth - weg.left + 60), y: "-=30", rotation: `+=${oud.kant * 9}`, duration: 0.62, ease: "power2.in" }, 0);
+    tl.call(() => oud.el.remove(), null, 0.64);
+    tl.to(s.spel, { scrollTop: 0, duration: 0.3 }, 0);
+  }
+  tl.call(() => dtStapel(Math.min(3, DT_AANTAL - n)), null, t + 0.15);
+  // Even optillen, omdraaien, neerleggen
+  tl.to(k.flip, { rotationY: 0, duration: eerste ? 0.5 : 0.85, ease: eerste ? "power3.out" : "power3.inOut" }, t);
+  if (!eerste) tl.to(k.el, { keyframes: [{ y: -22, scale: 1.03, duration: 0.42, ease: "power2.out" }, { y: 0, scale: 1, duration: 0.5, ease: "power2.inOut" }] }, t);
+  tl.call(() => {
+    dtKeuze(k, n);
+    gsap.fromTo(k.delen, { y: 22, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.6, ease: "power3.out", stagger: 0.055 });
+  }, null, t + (eerste ? 0.2 : 0.5));
+  tl.call(() => {
+    s.kantel = { x: gsap.quickTo(k.tilt, "rotationX", { duration: 0.9, ease: "power3" }), y: gsap.quickTo(k.tilt, "rotationY", { duration: 0.9, ease: "power3" }) };
+    klaar();
+  }, null, t + (eerste ? 0.65 : 0.95));
+}
+
+// De kaart mag je ook van de stapel gooien: dat is overslaan
+function dtSleep(k) {
+  if (reducedMotion) return;
+  const s = dt;
+  loadDraggable().then((D) => {
+    if (!s.open || s.kaart !== k || s.fase !== "vraag") return;
+    s.drags.push(...D.create(k.el, {
+      type: "x", zIndexBoost: false, allowNativeTouchScrolling: true, minimumMovement: 8,
+      onDrag() { gsap.set(k.el, { rotation: this.x * 0.02 }); },
+      onRelease() {
+        if (s.fase !== "vraag") return;
+        if (Math.abs(this.x) > Math.min(200, window.innerWidth * 0.32)) return dtAntwoord(null, Math.sign(this.x));
+        gsap.to(k.el, { x: 0, rotation: 0, duration: 0.6, ease: "power3.out" });
+      },
+    }));
+  }).catch(() => {});
+}
+
+// i = gekozen antwoord, null = overgeslagen
+function dtAntwoord(i, kant = -1) {
+  const s = dt, k = s.kaart;
+  if (s.fase !== "vraag") return;
+  s.fase = "beweegt";
+  s.drags.splice(0).forEach((d) => d.kill());
+  if (i !== null) s.antwoorden.push({ id: k.data.id, option: i });
+  [...k.opties, k.over, k.veld].forEach((b) => { if (b) b.disabled = true; });
+  k.kant = kant;
+  const verder = () => { if (s.beurt < DT_AANTAL) dtTrek(k); else dtUitslag(k); };
+  if (reducedMotion) return verder();
+  s.kantel?.x(0);
+  s.kantel?.y(0);
+  const tl = dtTl(), kies = i === null ? null : k.opties[i];
+  if (kies) {
+    kies.classList.add("is--gekozen");
+    tl.to(k.delen.filter((e) => e !== kies), { autoAlpha: 0, duration: 0.3, ease: "power1.out" }, 0);
+    tl.to(kies, { autoAlpha: 0, x: 24, duration: 0.3, ease: "power2.in" }, 0.5);
+  } else tl.to(k.delen, { autoAlpha: 0, duration: 0.25 }, 0);
+  tl.call(verder, null, kies ? 0.6 : 0.12);
+}
+
+// ---- Uitslag: dezelfde zes kaarten, die oplichten tot de trede van je antwoorden ----
+function dtUitslag(oud) {
+  const s = dt, r = DurfScore.scoreRound(s.antwoorden, DT_KAARTEN), n = r.level, u = s.uitslag, inzicht = DurfScore.insights(r, DT_INZICHT);
+  const nog = dtKnop("dt_link", n ? "Nog een potje" : "Opnieuw spelen", dtOpnieuw), boven = dtMaak("div", "dt_boven"), titel = dtMaak("h2", "dt_titel"), knoppen = dtMaak("div", "dt_knoppen"), tekst = dtMaak("div", "dt_tekst");
+  s.live.textContent = "Je uitslag staat klaar.";
+  titel.tabIndex = -1;
+  u.textContent = "";
+  u.classList.toggle("is--leeg", !n);
+  let rij = null, treden = [], remi = null;
+  if (n) {
+    const c = DurfScore.compare(s.zelf, n), bord = dtMaak("a", "dt_link", "Ik wil dat bordspel");
+    try { sessionStorage.setItem(DT_BEWAAR, JSON.stringify({ trede: n, naam: DT_TREDEN[n - 1][0].replace(/\.$/, "") })); } catch (e) { /* privévenster */ }
+    titel.append(dtMaak("span", "", DT_TREDEN[n - 1][0]));
+    boven.append(dtMaak("p", "dt_label", `Je antwoorden wijzen op trede ${n}`), titel, dtMaak("p", "dt_sub", c.line));
+    rij = dtRij("div");
+    rij.setAttribute("aria-hidden", "true");
+    treden = [...rij.children];
+    if (s.zelf !== n) treden[s.zelf - 1].append(dtMaak("i", "", "Dacht jij"));
+    remi = dtPlak("is--trede", "remi");
+    if (remi) treden[n - 1].append(remi);
+    bord.href = `mailto:hallo@stercq.nl?subject=${encodeURIComponent("Durfladder, het bordspel")}`;
+    knoppen.append(dtContact(s.tpl, dtSmall() ? "Treetje hoger" : "Help me een treetje hoger"), nog, bord);
+    boven.append(rij, knoppen);
+    tekst.append(dtMaak("h3", "dt_oordeel", c.title));
+    const verhaal = dtMaak("div", "dt_verhaal");
+    if (c.extra) verhaal.append(dtMaak("p", "", c.extra));
+    verhaal.append(dtMaak("p", "", DT_TREDEN[n - 1][1]));
+    tekst.append(verhaal);
+  } else {
+    titel.append(dtMaak("span", "", "Nog even te weinig kaarten."));
+    knoppen.append(nog);
+    boven.append(titel, dtMaak("p", "dt_sub", `Je hebt ${r.n} van de 8 kaarten beantwoord. Vanaf 6 antwoorden kunnen we je op de ladder zetten.`), knoppen);
+  }
+  const lijst = dtMaak("div", "dt_inzichten");
+  inzicht.blocks.forEach((b) => {
+    const k = dtMaak("section", "dt_inzicht"), d = dtMaak("details");
+    d.append(dtMaak("summary", "", "Gebaseerd op jouw antwoord"), dtMaak("p", "", b.basis.question), dtMaak("p", "", `${b.basis.followup ? `${b.basis.followup} ` : ""}‘${b.basis.label}’`));
+    k.append(dtMaak("h3", "", b.title), dtMaak("p", "", b.text), d);
+    lijst.append(k);
+  });
+  u.append(boven, tekst, lijst);
+  if (n) u.append(dtMaak("p", "dt_klein", `${inzicht.note ? `${inzicht.note} ` : ""}${r.indicative ? `Indicatief: je hebt ${r.n} van de 8 kaarten beantwoord. ` : ""}Score: ${r.score} van 24. Je uitslag is een indicatie op basis van je eigen antwoorden.`));
+  const toon = () => {
+    s.fase = "uitslag";
+    s.kaart = null;
+    s.spel.textContent = "";
+    s.el.classList.remove("is--spel");
+    s.el.classList.add("is--uitslag");
+    u.scrollTop = 0;
+    dtTitelPas();
+  };
+  const aan = (i) => treden.forEach((t, j) => { t.classList.toggle("is--aan", j === i); t.classList.toggle("is--gehad", j < i); });
+  if (reducedMotion) { toon(); if (n) aan(n - 1); titel.focus({ preventScroll: true }); return; }
+  const tl = dtTl(), weg = s.slot.getBoundingClientRect();
+  tl.to(oud.el, { x: oud.kant * (weg.right + 60) , y: "-=30", rotation: `+=${oud.kant * 9}`, duration: 0.62, ease: "power2.in" }, 0);
+  tl.call(() => {
+    toon();
+    const label = u.querySelector(".dt_label"), sub = u.querySelector(".dt_sub"), kaarten = [...u.querySelectorAll(".dt_inzicht")];
+    const rest = [label, titel, sub, ...knoppen.children].filter(Boolean);
+    gsap.set(rest, { autoAlpha: 0, y: 28 });
+    const op = dtTl();
+    if (n) {
+      const dacht = rij.querySelector("i");
+      gsap.set([dacht, remi].filter(Boolean), { autoAlpha: 0 });
+      op.fromTo(treden, { y: 80, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.7, ease: "power3.out", stagger: 0.05 }, 0.05);
+      if (dacht) op.to(dacht, { autoAlpha: 1, duration: 0.4 }, 0.8);
+      // Stap voor stap omhoog; elke stap iets langzamer
+      let t = 1.05;
+      for (let i = 0; i < n; i++) {
+        op.call(aan, [i], t);
+        op.to(treden[i], { y: -28, duration: 0.45, ease: "power3.out" }, t);
+        t += 0.24 + i * 0.05;
+        if (i < n - 1) op.to(treden[i], { y: 0, duration: 0.5, ease: "power3.inOut" }, t);
+      }
+      // Remi plakt zich op jouw trede, net als op de ladder
+      if (remi) op.fromTo(remi, { scale: 0, rotation: -24 }, { scale: 1, rotation: 6, autoAlpha: 1, duration: 0.55, ease: "back.out(1.8)" }, t);
+      op.to(rest, { autoAlpha: 1, y: 0, duration: 0.7, ease: "power3.out", stagger: 0.07 }, t + 0.1);
+      op.call(() => titel.focus({ preventScroll: true }), null, t + 0.6);
+    } else {
+      op.to(rest, { autoAlpha: 1, y: 0, duration: 0.7, ease: "power3.out", stagger: 0.07 }, 0.1);
+      op.call(() => titel.focus({ preventScroll: true }), null, 0.6);
+    }
+    const later = [...tekst.children, ...kaarten];
+    gsap.set(later, { autoAlpha: 0, y: 40 });
+    s.io = new IntersectionObserver((l) => l.filter((x) => x.isIntersecting).forEach((x, i) => {
+      s.io.unobserve(x.target);
+      gsap.to(x.target, { autoAlpha: 1, y: 0, duration: 0.8, ease: "power3.out", delay: i * 0.07 });
+    }), { root: u, threshold: 0.15 });
+    later.forEach((x) => s.io.observe(x));
+  }, null, 0.5);
+}
+
+// ---- De krans: kaarten draaien rustig rond en vallen samen tot één stapel ----
+function dtKrans() {
+  const s = dt, r = s.krans, N = s.ringen.length;
+  s.ringen.forEach((e, i) => {
+    const rond = Math.PI * 2, eind = (i / N) * rond, a = eind + r.draai, open = 1 - r.dicht;
+    // Bij het samenvallen draait elke kaart de kortste kant op naar voren
+    const hoek = (a - rond * Math.round((eind + rond) / rond)) * open;
+    e.style.transform = `translate3d(${(Math.sin(a) * r.straal).toFixed(1)}px, 0, ${(Math.cos(a) * r.straal + i * r.dicht * 0.5).toFixed(1)}px) rotateY(${(hoek * 180 / Math.PI).toFixed(1)}deg)`;
+  });
+}
+
+function dtReset() {
+  const s = dt;
+  s.tls.forEach((t) => t.kill());
+  s.tls.clear();
+  s.drags.splice(0).forEach((d) => d.kill());
+  s.io?.disconnect();
+  gsap.killTweensOf([s.titel, s.sub, s.ring, s.sluit, ...s.treden]);
+  s.uitslag.textContent = "";
+  s.spel.textContent = "";
+  s.ring.textContent = "";
+  s.el.classList.remove("is--uitslag", "is--spel");
+  gsap.set([s.titel, s.sub, s.ring, s.sluit, ...s.treden], { clearProps: "all" });
+  s.start.style.display = "";
+  s.treden.forEach((k) => k.classList.remove("is--aan"));
+  s.plak.forEach((x) => x.remove());
+  s.plak = [dtPlak("is--remi", "remi"), dtPlak("is--durf", "durf-je-wel")].filter(Boolean);
+  s.titel.append(...s.plak);
+  Object.assign(s, { beurt: 0, antwoorden: [], zelf: null, kaart: null, kantel: null, deck: DurfScore.buildDeck(DT_KAARTEN) });
+}
+
+// Het beginscherm. Eerste keer: de krans valt samen en de stapel deelt je zes treden. Nog een potje: ze schuiven van onderen omhoog
+function dtIntro(tl, at, krans) {
+  const s = dt, midden = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+  let t = at;
+  gsap.set([s.titel, s.sub], { autoAlpha: 0 });
+  gsap.set(s.plak, { scale: 0 });
+  if (krans) {
+    gsap.set(s.treden, { autoAlpha: 0 });
+    s.ringen = Array.from({ length: 10 }, () => {
+      const e = dtMaak("div", "dt_ringkaart");
+      e.append(dtRug(), dtMaak("div", "dt_rug is--achter"));
+      s.ring.append(e);
+      return e;
+    });
+    s.krans = { straal: Math.min(window.innerWidth * 0.36, 560), draai: 0, dicht: 0 };
+    dtKrans();
+    gsap.set(s.ring, { autoAlpha: 1 });
+    tl.fromTo(s.krans, { draai: -0.6 }, { draai: Math.PI * 2, duration: 2.1, ease: "power2.inOut", onUpdate: dtKrans }, at - 0.6);
+    tl.to(s.krans, { straal: 0, dicht: 1, duration: 0.8, ease: "power3.inOut" }, at + 1.1);
+    t = at + 1.88;
+    tl.call(() => {
+      const maat = s.ringen[0].offsetWidth / s.treden[0].offsetWidth;
+      s.treden.forEach((k, i) => {
+        const m = dtMidden(k);
+        gsap.fromTo(k, { x: midden.x - m.x, y: midden.y - m.y, scale: maat, autoAlpha: 1 }, { x: 0, y: 0, scale: 1, duration: 0.95, ease: "power3.inOut", delay: i * 0.035, clearProps: "transform" });
+      });
+      gsap.set(s.ring, { autoAlpha: 0 });
+      s.ring.textContent = "";
+    }, null, t);
+    t += 0.5;
+  } else tl.fromTo(s.treden, { y: () => window.innerHeight * 0.6 }, { y: 0, duration: 1, ease: "power3.out", stagger: 0.06, clearProps: "transform" }, t + 0.05);
+  tl.fromTo([s.titel, s.sub], { y: 36, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.8, ease: "power3.out", stagger: 0.09 }, t);
+  // De stickers komen als laatste, na elkaar opgeplakt
+  tl.fromTo(s.plak, { scale: 0, rotation: (i) => (i ? 30 : -30) }, { scale: 1, rotation: (i) => (i ? 7 : -8), duration: 0.55, ease: "back.out(1.8)", stagger: 0.13 }, t + 0.8);
+  tl.call(() => { s.fase = "kiezen"; s.titel.focus({ preventScroll: true }); }, null, t + 1.1);
+}
+
+function dtOpnieuw() {
+  const s = dt;
+  dtReset();
+  s.fase = "intro";
+  if (reducedMotion) { s.fase = "kiezen"; s.titel.focus({ preventScroll: true }); } else dtIntro(dtTl(), 0, false);
+}
+
+// De pagina erachter: eruit met de leave van de site zelf, en bij het sluiten dezelfde weg terug
+const DT_DICHT = "inset(0% 0% 100% 0%)", DT_OPEN = "inset(0% 0% 0% 0%)";
+function dtPagina(c) {
+  if (!c) return null;
+  const zones = [...c.querySelectorAll("[data-sticker-zone]")].map((z) => [z, z._stickerHold]), uit = pageOut(c);
+  return {
+    terug() {
+      uit.pause();
+      return gsap.fromTo(uit, { time: uit.duration() }, {
+        time: 0, duration: 0.7, ease: "power1.out",
+        onComplete() {
+          c._leaving = false;
+          zones.forEach(([z, hield]) => { z._stickerHold = hield; });
+          updateHeaderState();
+        },
+      });
+    },
+  };
+}
+
+function dtOpen(knop) {
+  const s = dtScene();
+  if (s.open) return;
+  s.open = true;
+  s.fase = "intro";
+  s.terug = knop;
+  hideCursorSticker();
+  lockScroll();
+  s.el.style.clipPath = DT_DICHT;
+  gsap.set(s.el, { y: 0 });
+  s.el.classList.add("is-open");
+  dtReset();
+  if (reducedMotion) { s.el.style.clipPath = "none"; s.fase = "kiezen"; s.titel.focus({ preventScroll: true }); return; }
+  loadDraggable().catch(() => {});
+  // 1. De pagina gaat weg zoals bij elke paginawissel: regels zakken achter hun masker, stickers poppen eraf
+  s.pagina = dtPagina(knop.closest('[data-barba="container"]'));
+  const tl = dtTl(), at = 0.34;
+  // 2. Het paars rolt van boven naar beneden, zoals het menu op de telefoon
+  tl.fromTo(s.el, { clipPath: DT_DICHT }, { clipPath: DT_OPEN, duration: 0.7, ease: "power4.inOut" }, at);
+  tl.set(s.el, { clipPath: "none" }, at + 0.71);
+  dtIntro(tl, at + 0.7, true);
+}
+
+// weg: meteen opruimen (paginawissel klaar). Anders rolt het spel omhoog en komt de pagina terug.
+function dtClose(weg = false) {
+  const s = dt;
+  if (!s?.open || (s.fase === "sluit" && !weg)) return;
+  const done = () => {
+    s.open = false;
+    dtReset();
+    s.fase = "dicht";
+    s.el.classList.remove("is-open");
+    s.el.style.clipPath = "";
+    gsap.set(s.el, { clearProps: "transform" });
+    if (weg) return;
+    unlockScroll();
+    if (s.terug?.isConnected) s.terug.focus({ preventScroll: true });
+  };
+  if (weg || reducedMotion) return done();
+  s.fase = "sluit";
+  s.tls.forEach((t) => t.kill());
+  const tl = gsap.timeline({ onComplete: done });
+  tl.fromTo(s.el, { clipPath: DT_OPEN }, { clipPath: DT_DICHT, duration: 0.7, ease: "power4.inOut" }, 0);
+  if (s.pagina) tl.add(s.pagina.terug(), 0.5);
+}
+
+// Paginawissel terwijl het spel open staat (Help me een treetje hoger): het spel blijft staan en rolt omhoog als de nieuwe pagina er is
+function dtLift() {
+  const s = dt;
+  if (!s?.open) return;
+  s.fase = "sluit";
+  if (reducedMotion) return dtClose(true);
+  gsap.to(s.el, { y: -window.innerHeight * 1.05, duration: 0.85, ease: "osmo", onComplete: () => dtClose(true) });
+}
+
+function initDurfTest(c, cleanups) {
+  const knop = c.querySelector("[data-durf-test]") || [...c.querySelectorAll("a, button")].find((a) => /durf-?\s?test/i.test(a.textContent));
+  if (!knop) return;
+  const onClick = (e) => { e.preventDefault(); e.stopPropagation(); dtOpen(knop); };
+  knop.addEventListener("click", onClick);
+  knop.setAttribute("aria-haspopup", "dialog");
+  cleanups.push(() => knop.removeEventListener("click", onClick));
+}
+
+// Op contact: de uitslag staat alvast in het bericht
+function dtInBericht(form) {
+  const veld = form?.querySelector("textarea");
+  if (!veld || veld.value.trim()) return;
+  let u = null;
+  try { u = JSON.parse(sessionStorage.getItem(DT_BEWAAR)); } catch (e) { /* niets bewaard */ }
+  if (u?.trede) veld.value = `Ik heb de durf-test gedaan en sta op trede ${u.trede}: ${u.naam}${/[?!]$/.test(u.naam) ? "" : "."} `;
+}
+
 function initDurf(c) {
   const durf = c?.querySelector?.("[data-durf]");
   if (!durf || durf._durf) return;
@@ -8420,6 +9207,7 @@ function initDurf(c) {
   durf._durf = cleanups;
   const motion = !reducedMotion;
   initDurfFlip(c, cleanups);
+  initDurfTest(c, cleanups);
   const rail = durf.querySelector("[data-durf-rail]");
   const kop = durf.querySelector("[data-durf-kop], [data-durf-rail] > img");
   const kopSrc = kop ? kop.currentSrc || kop.getAttribute("src") : null;
@@ -8793,6 +9581,8 @@ function initBlokStappen(c) {
 }
 
 function preparePage(container) {
+  // Eerst: zet de video in het hoofdbeeld van een case, waar initLoops en initBrandfilm naar kijken
+  tidyCase(container);
   initMarqueeScrollDirection(container);
   initOffscreenPause(container);
   initLoops(container);
@@ -9120,7 +9910,7 @@ const TR_MAP = [
   [".blok_stap_kop > h5, .blok_stap > .blok_tekst", "lines"],
   [".hero_section h1, .hero_section .text_main, .work_container > h2, .card-stack__item-h, .card-stack__item-p, " +
    ".text_wrap_resultaten h3, .text_wrap_review h2, .faq_wrap .text_wrap h2, .cta_items_wrap .text_main, " +
-   ".werk_card > h4, .werk_card > .text_main, .heading_wrap h3, .contact_hero_wrap h2, .contact_list .text_main, ._404 h2, .text_main-2, " +
+   ".werk_card > h4, .werk_card > .text_main, .werk_card > [data-vondst], .case_hero_text > [data-vondst], .heading_wrap h3, .contact_hero_wrap h2, .contact_list .text_main, ._404 h2, .text_main-2, " +
    ".slogan_wrap_footer .text_main", "lines"],
   [".hero_section.werk, .card-stack__item, ._100vh_sectie, .purple_bg, .sidebar, .color_container, footer.footer", "wipe"],
   // Werk: de cases komen uit de diepte naar voren (zoals bij scrollen)
@@ -10180,6 +10970,7 @@ function initBarba() {
     document.documentElement.classList.add("is-transitioning");
     // Staat de brandfilm open: meteen dicht, zonder animatie
     bfClose(true);
+    // De durf-test blijft staan tot de nieuwe pagina er is (dtLift)
     hideCursorSticker();
     // Naar de volgende case via het kleine kaartje: dat kaartje vliegt naar de plek van de grote kaart
     startCaseMorph(typeof data.trigger === "object" ? data.trigger : null, data.current.container);
@@ -10285,6 +11076,7 @@ function initBarba() {
         },
 
         enter(data) {
+          dtLift();
           const cover = !!caseMorph?.cover;
           landCaseMorph();
           // Klaar als alles stilstaat: dan valt het opbouwen van de pagina (initPage) op een stil scherm
