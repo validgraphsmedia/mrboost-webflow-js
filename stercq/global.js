@@ -924,6 +924,22 @@ let loopNear = null, loopSeen = null;
 // zijn beeld. Draait de boog door, dan schuift het mee (elke 300 ms opnieuw kiezen, alleen als het nodig is).
 const LOOP_MAX = () => (window.innerWidth < 768 ? 3 : 4);
 let loopRankTimer = 0;
+
+// Safari (en alles op een iPhone) hapert op de boog bij de nieuwsbrief: twaalf video's van ruim een seconde die elk
+// los decoderen, steeds opnieuw beginnen en ondertussen ronddraaien. Daar draait de boog met stilstaande beelden
+// (de poster uit Webflow). Op true zetten = ook in Safari weer bewegend.
+const ARC_VIDEO_SAFARI = false;
+const isWebKit = /^Apple/.test(navigator.vendor || "");
+const isArcStill = (video) => !ARC_VIDEO_SAFARI && isWebKit && !!video.closest("[data-radial-cards-marquee-list]");
+function makeArcStill(video) {
+  if (video._still) return;
+  video._still = true;
+  video.pause();
+  video.removeAttribute("autoplay");
+  video.removeAttribute("src");
+  video.querySelectorAll("source").forEach((s) => s.remove());
+  video.load();   // geeft de decoder vrij; daarna toont de video zijn achtergrond: de poster
+}
 function loopRank() {
   const live = [...LOOPS].filter((l) => l.live());
   const max = LOOP_MAX();
@@ -961,6 +977,7 @@ function initLoops(scope = document) {
   ];
   els.forEach((el) => {
     if (el._loop) return;
+    if (el.tagName === "VIDEO" && isArcStill(el)) { makeArcStill(el); return; }
     const own = el.hasAttribute("data-loop-src");
     const src = own ? (el.getAttribute("data-loop-src") || "").trim() : "";
     if (own && !src) return;
@@ -2825,6 +2842,25 @@ function destroyFormTurnstiles(scope = document) {
   });
 }
 
+// Bij de eerste load tekent Webflow de spamcheck van de nieuwsbrief zelf, precies als je daar aankomt (200px ervoor).
+// Dat is zwaar en gaf in Safari een haper op de boog. Dus ook hier: pas tekenen als iemand het formulier aanraakt.
+function lazyTurnstile() {
+  const ts = window.turnstile;
+  if (!ts?.render || ts._lazy) return;
+  const render = ts.render;
+  const lazy = function (box, options) {
+    const form = box?.closest?.("form");
+    if (!form || form._ownTurnstile || form._tsTouched || !form.closest("section")?.querySelector(".radial_marquee")) {
+      return render.call(ts, box, options);
+    }
+    const wrap = form.closest(".w-form");
+    wrap?.classList.remove("w-form-loading");
+    form._tsWake = () => { form._tsWake = null; if (box.isConnected) render.call(ts, box, options); };
+    return undefined;
+  };
+  try { ts.render = lazy; ts._lazy = true; } catch (e) { /* dan zoals Webflow het doet */ }
+}
+
 // Webflow laadt bij elke herstart (na elke paginawissel) het Turnstile-script opnieuw: na een rondje stond het er
 // negen keer, met waarschuwingen in de console. Staat het er al, dan voegen we het niet nog eens toe en krijgt
 // Webflow meteen zijn "geladen".
@@ -2832,6 +2868,14 @@ function guardTurnstileScript() {
   const head = document.head;
   if (!head || head._tsGuard) return;
   head._tsGuard = true;
+  ["focusin", "pointerdown"].forEach((t) => document.addEventListener(t, (e) => {
+    const form = e.target?.closest?.("form");
+    if (!form || form._tsTouched) return;
+    form._tsTouched = true;
+    form._tsWake?.();
+  }, { capture: true, passive: true }));
+  document.querySelector(`script[src*="${TS_SRC}"]`)?.addEventListener("load", lazyTurnstile);
+  lazyTurnstile();
   const append = head.appendChild;
   head.appendChild = function (node) {
     const src = node?.tagName === "SCRIPT" ? node.getAttribute("src") || "" : "";
@@ -2842,6 +2886,7 @@ function guardTurnstileScript() {
       else existing.addEventListener("load", fire, { once: true });
       return node;
     }
+    if (src.includes(TS_SRC)) node.addEventListener("load", lazyTurnstile);
     return append.call(this, node);
   };
 }
@@ -6647,11 +6692,11 @@ const KLEUR_SUCK = { scale: 1.7, spread: 0.5, scaleMobile: 1.3, spreadMobile: 0.
 // (vastzetten met de kleuren aan de scroll werkte met een duim niet: korte veeg = vast, harde veeg = alle
 // kleuren in een flits). Seconden: wanneer de vlakken vegen, hoe lang en hoe ver uit elkaar, dan de slogan.
 const KLEUR_PHONE = { start: "top 30%", bandsAt: 0.75, band: 0.45, bandGap: 0.3, sloganAfter: 0.1 };
-// Desktop: wanneer de kleuren mogen komen (de scène staat dan bijna vast; wie net vóór de pin stopt ziet ze ook),
-// zo lang staat hij vast (schermhoogtes), vanaf welk deel van de pin de duik start, en in seconden:
-// de duik (punt groeit, pagina scrolt mee), daarna doorschuiven tot de volgende sectie bovenaan staat, terug,
-// en het moment met de kleuren en de slogan
-const KLEUR_AUTO = { start: "top 20%", pin: 1.6, diveAt: 0.4, dive: 1.2, settle: 0.8, back: 0.9, bandsAt: 0.1, band: 0.6, bandGap: 0.45, sloganAfter: 0.1, sloganDur: 0.9 };
+// Desktop: de scène staat vast (pin, in schermhoogtes). De kleuren en de slogan spelen op eigen, vast tempo zodra
+// het vlak er bijna staat. De duik hangt aan de scroll: vanaf diveAt (deel van de pin) groeit de punt met je mee,
+// en terug krimpt hij weer. De code zet de scroll nooit stil, scrolt nooit zelf en versnelt niets: dat voelde
+// als "ineens heel snel" zodra je doorscrolde terwijl de kleuren nog kwamen. Overige getallen: seconden.
+const KLEUR_AUTO = { start: "top 20%", pin: 2.6, diveAt: 0.55, bandsAt: 0.1, band: 0.6, bandGap: 0.45, sloganAfter: 0.1 };
 
 function kleurSections(scope) {
   return [...scope.querySelectorAll('[data-scene="kleur"], section')].filter((s) => {
@@ -6760,9 +6805,12 @@ function createColorScene(section) {
   // Terug boven het startpunt: niet achteruit stuiteren, maar het woord lost op en wordt weer groot
   let introOut = null;
   const playIntro = (instant) => {
+    const wasOut = !!introOut;
     introOut?.kill();
     introOut = null;
     intro.timeScale(1);
+    // Hij was net aan het verdwijnen (snel omhoog en weer omlaag): opnieuw beginnen, anders bleef het woord half weg
+    if (wasOut && !instant) intro.progress(0);
     if (instant) intro.progress(1).pause();
     else if (intro.progress() < 1) intro.play();
   };
@@ -6835,19 +6883,28 @@ function createColorScene(section) {
     const bandsEnd = KLEUR_PHONE.bandsAt + Math.max(0, bands.length - 2) * KLEUR_PHONE.bandGap + KLEUR_PHONE.band;
     moment.call(() => { if (sloganTl && !sloganOn) { sloganOn = true; sloganTl.timeScale(1).play(); } }, null, bandsEnd + KLEUR_PHONE.sloganAfter);
   } else {
-    // Desktop: het woord staat er al (intro); de kleuren vegen omhoog, dan de slogan. Klaar = de duik mag.
-    moment = gsap.timeline({ paused: true, onComplete: () => { if (diveQueued) goDive(1); } });
+    // Desktop: het woord staat er al (intro); de kleuren vegen omhoog, dan de slogan.
+    moment = gsap.timeline({ paused: true });
     bands.slice(1).forEach((b, i) => {
       moment.fromTo(b, { clipPath: "inset(100% 0% 0% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: KLEUR_AUTO.band, ease: "power2.inOut", immediateRender: true },
         KLEUR_AUTO.bandsAt + i * KLEUR_AUTO.bandGap);
     });
     const bandsEnd = KLEUR_AUTO.bandsAt + Math.max(0, bands.length - 2) * KLEUR_AUTO.bandGap + KLEUR_AUTO.band;
     moment.call(() => { if (sloganTl && !sloganOn) { sloganOn = true; sloganTl.timeScale(1).play(); } }, null, bandsEnd + KLEUR_AUTO.sloganAfter);
-    moment.set({}, {}, bandsEnd + KLEUR_AUTO.sloganAfter + (sloganTl ? KLEUR_AUTO.sloganDur : 0));
   }
-  const playMoment = () => { if (moment && moment.progress() < 1) { moment.play(); dropPhone(1); } };
+  // Loopt het terugspoelen nog (snel omhoog en weer omlaag)? Dan dat eerst afmaken, anders zette het de kleuren
+  // halverwege het nieuwe moment weer op nul
+  let rewind = null;
+  const endRewind = () => {
+    if (!rewind) return;
+    rewind.kill();
+    rewind = null;
+    moment.progress(0, true).pause();
+  };
+  const playMoment = () => { endRewind(); if (moment && moment.progress() < 1) { moment.play(); dropPhone(1); } };
   const showMoment = () => {
     if (!moment) return;
+    endRewind();
     moment.progress(1).pause();
     playIntro(true);
     dropPhone(1, true);
@@ -6856,81 +6913,31 @@ function createColorScene(section) {
   const resetMoment = () => {
     if (!moment) return;
     momentWanted = false;
-    diveQueued = false;
-    hurryMoment = false;
+    endRewind();
     moment.pause();
     hideIntro();
     dropPhone(0, true);
-    gsap.to(bands.slice(1), { clipPath: "inset(100% 0% 0% 0%)", duration: 0.35, ease: "power2.in", overwrite: true,
+    rewind = gsap.to(bands.slice(1), { clipPath: "inset(100% 0% 0% 0%)", duration: 0.35, ease: "power2.in",
       // true: zonder de calls onderweg (anders start de slogan bij het terugspoelen opnieuw)
-      onComplete: () => moment.progress(0, true).pause() });
+      onComplete: endRewind });
     if (sloganTl && sloganOn) { sloganOn = false; sloganTl.timeScale(1.6).reverse(); }
   };
 
   // Desktop: het moment start als de scène (bijna) vaststaat én het woord er staat (wat het laatst klaar is)
   let momentWanted = false;
-  let hurryMoment = false;
   function startMomentDesk() {
-    if (phone || !momentWanted || !moment || moment.progress() >= 1 || moment.isActive()) return;
+    if (phone || !momentWanted || !moment) return;
+    endRewind();
+    if (moment.progress() >= 1 || moment.isActive()) return;
     if (intro.progress() < 1) { if (!intro.isActive() && !introOut) playIntro(false); return; }
-    moment.timeScale(hurryMoment ? KLEUR_INTRO.hurry : 1).play();
+    moment.play();
   }
 
-  // De duik (desktop): vanzelf, met de pagina mee naar het einde van de pin (daar begint de volgende sectie).
-  // Terug: de punt krimpt en de pagina gaat terug naar waar de duik begint.
-  let diving = 0;
-  let diveQueued = false;
-  let diveTween = null;
-  let lenisHeld = false;
-  const setDive = (v) => { diveTween?.kill(); diveTween = null; dive.p = v; drawDive(); };
-  const releaseLenis = () => { if (lenisHeld) { lenisHeld = false; lenis?.start(); } };
-  function goDive(dir, st = pin) {
-    diveQueued = false;
-    diving = dir;
-    const len = st.end - st.start;
-    const to = dir > 0 ? st.end + 1 : st.start + len * KLEUR_AUTO.diveAt - 1;
-    const dur = dir > 0 ? KLEUR_AUTO.dive : KLEUR_AUTO.back;
-    diveTween?.kill();
-    diveTween = gsap.to(dive, { p: dir > 0 ? 1 : 0, duration: dur, ease: dir > 0 ? "power2.in" : "power2.out", onUpdate: drawDive });
-    const done = () => { diving = 0; diveTween = null; };
-    releaseLenis();
-    // Vooruit in twee stukken: eerst door de punt (tot het einde van de pin, scherm crème), dan schuift de
-    // volgende sectie door tot hij bovenaan staat. Zo sta je er echt in. Terug: in één keer naar de slogan.
-    const nextTop = dir > 0 && next ? next.getBoundingClientRect().top + window.scrollY : 0;
-    const settle = nextTop > to + 2 ? () => scrollToY(nextTop, KLEUR_AUTO.settle, (t) => 1 - Math.pow(1 - t, 3), done) : done;
-    if (dir > 0) scrollToY(to, dur, (t) => t * t, settle);
-    else scrollToY(to, dur, (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2), done);
-  }
-  function scrollToY(y, duration, easing, onComplete) {
-    if (lenis) lenis.scrollTo(y, { duration, easing, lock: true, force: true, onComplete });
-    else { window.scrollTo({ top: y, behavior: "smooth" }); gsap.delayedCall(duration, onComplete); }
-  }
-  // Verder gescrold terwijl de kleuren nog komen: die maken het versneld af, de scroll wacht even, dan de duik
-  function requestDive(st) {
-    if (moment && moment.progress() < 1) {
-      if (diveQueued) return;
-      diveQueued = true;
-      hurryMoment = true;
-      momentWanted = true;
-      if (intro.progress() < 1) intro.timeScale(KLEUR_INTRO.hurry).play();
-      if (moment.isActive()) moment.timeScale(KLEUR_INTRO.hurry);
-      else startMomentDesk();
-      if (lenis && !lenisHeld) { lenisHeld = true; lenis.stop(); }
-      return;
-    }
-    goDive(1, st);
-  }
+  // De duik (desktop): de punt groeit en krimpt met de scroll mee. Kwadratisch, dus rustig weg en dan door.
+  const setDive = (v) => { if (v === dive.p) return; dive.p = v; drawDive(); };
   function onPinDesk(self) {
-    if (diving) return;
-    const p = self.progress;
-    if (p <= KLEUR_AUTO.diveAt) {
-      if (dive.p !== 0 && !diveQueued) setDive(0);
-      return;
-    }
-    // Ver voorbij (sneller dan de duik, of via de browser terug op een plek verderop): de duik is gewoon klaar
-    if (p >= 0.999) { if (!diveQueued && dive.p !== 1) setDive(1); return; }
-    if (self.direction > 0) requestDive(self);
-    else if (!diveQueued) goDive(-1, self);
+    const t = gsap.utils.clamp(0, 1, (self.progress - KLEUR_AUTO.diveAt) / (0.985 - KLEUR_AUTO.diveAt));
+    setDive(t * t);
   }
 
   // Na de duik is het scherm crème: de volgende sectie trekken we zo ver op dat hij precies dan binnenkomt
@@ -6968,7 +6975,7 @@ function createColorScene(section) {
     invalidateOnRefresh: true,
     // Eerst deze pin: alles verderop (Stercq is..., de shuffle) schuift hierdoor op
     refreshPriority: 3,
-    onRefresh: () => { measureDive(); drawDive(); },
+    onRefresh: (self) => { measureDive(); onPinDesk(self); drawDive(); },
     // Direct aan de scroll (Lenis vlakt al af). Geen naloop: dan liep de duik achter en kwam de volgende
     // sectie al binnen terwijl het zwart er nog stond.
     onUpdate: onPinDesk,
@@ -6992,7 +6999,7 @@ function createColorScene(section) {
     invalidateOnRefresh: true,
     refreshPriority: 2,
     // Al voorbij het begin (herladen halverwege, terug via de browser): alles staat er meteen
-    onEnter: () => { if (pin.progress > 0.02) showMoment(); else { playIntro(false); dropPhone(1); } },
+    onEnter: () => { if (pin.progress > KLEUR_AUTO.diveAt) showMoment(); else { playIntro(false); dropPhone(1); } },
     onEnterBack: () => { if (moment.progress() < 1 && !moment.isActive()) showMoment(); },
     onLeaveBack: () => { setDive(0); resetMoment(); },
   }));
@@ -7011,8 +7018,6 @@ function createColorScene(section) {
   return {
     freeze() {
       sts.forEach((st) => st.disable(false));
-      // De scroll zat even vast (wachten op de duik): de paginawissel geeft hem straks zelf weer vrij
-      lenisHeld = false;
       // Wat nog speelt maakt het af: de scène veegt zo als geheel weg
       if (intro.isActive()) intro.timeScale(KLEUR_INTRO.hurry);
       if (moment?.isActive()) moment.timeScale(KLEUR_INTRO.hurry);
@@ -7029,8 +7034,7 @@ function createColorScene(section) {
       }
       sts.forEach((st) => st.kill(true));
       moment?.kill();
-      diveTween?.kill();
-      releaseLenis();
+      rewind?.kill();
       phoneFall.tween?.kill();
       gsap.killTweensOf(bands);
       intro.kill();
@@ -10312,10 +10316,10 @@ async function initFirstEnter(preloader = null) {
 //         data-cookie-line          een lijn (tekent zich uit)    (optioneel)
 //         data-cookie-kind="functioneel|statistieken|marketing"   een rij: kop (h3), p en het schuifje
 //           data-cookie-switch      het schuifje (div), met het bolletje als enige kind-div erin
-//           data-cookie-default="aan|uit"   (optioneel; standaard: statistieken aan, marketing uit)
-//       data-cookie-view="intro"    knoppen eerste stand: Prima en Zelf kiezen
+//           data-cookie-default="aan|uit"   (optioneel; standaard uit: toestemming moet je zelf aanzetten)
+//       data-cookie-view="intro"    knoppen eerste stand: Prima, Weigeren en Zelf kiezen
 //       data-cookie-view="prefs"    knoppen na Zelf kiezen: Opslaan
-//         data-cookie-act="all|choose|save"   op de knop, of op een div om de knop-component heen
+//         data-cookie-act="all|none|choose|save"   op de knop, of op een div om de knop-component heen
 //     data-cookie-eyes              lege div (of met de ogen-sticker als voorbeeld): hier komen de levende ogen
 // Stijl het schuifje in de uit-stand; aan (paars) en half doorzichtig (functioneel) doet global.css.
 //
@@ -10334,7 +10338,7 @@ const CONSENT_KEY = "stercq-consent";
 const CONSENT_VERSION = 1;
 const CONSENT_DAYS = 365;
 // Zo staan de schuifjes als iemand nog niets gekozen heeft. Functioneel staat altijd aan.
-const CONSENT_DEFAULTS = { functioneel: true, statistieken: true, marketing: false };
+const CONSENT_DEFAULTS = { functioneel: true, statistieken: false, marketing: false };
 
 let consent = null;
 let cookieUI = null;
@@ -10465,6 +10469,8 @@ function findCookieBanner() {
       const act = actEl.dataset.cookieAct;
       if (act === "all") closeCookieBanner({ statistieken: true, marketing: true });
       else if (act === "choose") setCookieView("prefs");
+      // "Weigeren" staat in de eerste stand: altijd alleen functioneel, wat er ook aan schuifjes openstond
+      else if (act === "none" || (act === "save" && ui.view === "intro")) closeCookieBanner({ statistieken: false, marketing: false });
       else if (act === "save") closeCookieBanner(cookieChoice());
       return;
     }

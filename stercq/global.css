@@ -2350,3 +2350,28 @@ html.pl-running [data-cookie] {
 section[id] {
   scroll-margin-top: 8rem;
 }
+
+/* Knoppen: bij hover schuift het label precies over de plek van het pijltje (hoogte van de knop + de 4px ertussen).
+   Eerst was dat een schatting: te ver bij gewone knoppen, te kort in de cookiemelding (label en pijltje over elkaar).
+   @property: zo rekent de browser de maat uit op de knop zelf, niet met de grotere letter van het label. */
+@property --button-052-shift {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+.button-052 {
+  --button-052-shift: calc(var(--button-052-height) + 4px);
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  html .button-052:is(:hover, :focus-visible) .button-052__text-wrap,
+  html [data-hover]:is(:hover, :focus-visible) .button-052 .button-052__text-wrap {
+    translate: calc(var(--button-052-shift) * -1) 0;
+  }
+}
+
+/* Cookiemelding: een dunne rand, anders valt de zwarte kaart weg op een zwart vlak */
+[data-cookie-card] {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--_colors---creme, #eeeae1) 28%, transparent);
+}
