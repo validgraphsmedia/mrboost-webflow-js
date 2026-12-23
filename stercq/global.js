@@ -3742,7 +3742,7 @@ function initReviewTalk(scope = document) {
     const inners = items.map((item) => item.querySelector(".review_inner") || item.firstElementChild);
     // 1 = staartje rechtsonder (gewone ballon), -1 = linksonder (gespiegeld)
     const sides = items.map((item) => (item.getAttribute("data-review-talk-item") === "right" || item.querySelector(".mirrored") ? -1 : 1));
-    items.forEach((item, i) => gsap.set(item, { transformOrigin: sides[i] === 1 ? "80% 100%" : "20% 100%", scale: 0.2, rotation: sides[i] * -10, autoAlpha: 0 }));
+    items.forEach((item, i) => gsap.set(item, { transformOrigin: sides[i] === 1 ? "80% 100%" : "20% 100%", scale: 0.7, rotation: 0, autoAlpha: 0 }));
     gsap.set(inners, { autoAlpha: 0 });
 
     let active = -1;
@@ -3751,29 +3751,28 @@ function initReviewTalk(scope = document) {
       const previous = active;
       active = index;
       items.forEach((item, i) => {
-        const side = sides[i];
         if (i > index) {
           // Nog niet aan de beurt (of teruggescrold): klapt dicht naar zijn staartje
-          gsap.to(item, { scale: 0.2, rotation: side * -10, autoAlpha: 0, duration: 0.25, ease: "power2.in", overwrite: "auto" });
+          gsap.to(item, { scale: 0.7, rotation: 0, autoAlpha: 0, duration: 0.25, ease: "power2.in", overwrite: "auto" });
           gsap.to(inners[i], { autoAlpha: 0, duration: 0.15, overwrite: "auto" });
         } else if (i === index && i > previous) {
-          // Nieuwe beurt: plopt open, daarna de tekst
-          gsap.to(item, { scale: 1, rotation: 0, autoAlpha: 1, duration: 0.6, ease: "back.out(2)", overwrite: "auto" });
+          // Nieuwe beurt: groeit rustig uit zijn staartje, daarna de tekst
+          gsap.to(item, { scale: 1, rotation: 0, autoAlpha: 1, duration: 0.7, ease: REVEAL_EASE, overwrite: "auto" });
           gsap.fromTo(inners[i], { y: 14, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.35, delay: 0.15, ease: "power3.out", overwrite: "auto" });
         } else if (i === index) {
           // Weer aan de beurt na terugscrollen: komt naar voren
-          gsap.to(item, { scale: 1, rotation: 0, autoAlpha: 1, duration: 0.45, ease: "back.out(1.6)", overwrite: "auto" });
+          gsap.to(item, { scale: 1, rotation: 0, autoAlpha: 1, duration: 0.45, ease: "power3.out", overwrite: "auto" });
           gsap.to(inners[i], { y: 0, autoAlpha: 1, duration: 0.25, overwrite: "auto" });
         } else {
-          // Heeft al gepraat: krimpt iets terug en leunt naar zijn kant
-          gsap.to(item, { scale: 0.9, rotation: side * 2, autoAlpha: 1, duration: 0.5, ease: "power3.out", overwrite: "auto" });
+          // Heeft al gepraat: krimpt iets terug en blijft recht, zodat je hem kunt lezen
+          gsap.to(item, { scale: 0.9, rotation: 0, autoAlpha: 1, duration: 0.5, ease: "power3.out", overwrite: "auto" });
           gsap.to(inners[i], { y: 0, autoAlpha: 1, duration: 0.25, overwrite: "auto" });
         }
       });
     };
 
     // Meten op de wrapper plus de layoutpositie van de ballon (offsetTop telt geen transforms mee).
-    // Op de ballon zelf meten gaat mis: die is dichtgeklapt tot 20% en dan ploppen ze veel te laat.
+    // Op de ballon zelf meten gaat mis: die is verkleind en dan komen ze te laat.
     const offsetIn = (el) => {
       if (el.offsetParent === wrap) return el.offsetTop;
       if (el.offsetParent === wrap.offsetParent) return el.offsetTop - wrap.offsetTop;
@@ -4634,14 +4633,13 @@ async function planHeadingStickers(zone, heading, picker, baseW, count) {
   const mid = { x: (m.box.left + m.box.right) / 2, y: (m.box.top + m.box.bottom) / 2 };
   const blocked = getStickerBlockedRects(zone, zr, heading);
   // Een sticker raakt de kop hooguit met een hoekje: de letters blijven leesbaar, maar hij hoort er wel bij.
-  // Op telefoon nog minder: daar zijn de letters kleiner en dekt een sticker er al snel één af
   const compact = stickerCompact();
   const light = (x, y, w, h, rot) => {
     const fp = stickerFootprint(x, y, w, h, rot);
     return lines.every((l) => {
       const ix = Math.min(fp.right, l.right) - Math.max(fp.left, l.left);
       const iy = Math.min(fp.bottom, l.bottom) - Math.max(fp.top, l.top);
-      return ix <= 0 || iy <= 0 || (ix <= l.h * (compact ? 0.4 : 0.75) && iy <= l.h * (compact ? 0.24 : 0.45));
+      return ix <= 0 || iy <= 0 || (ix <= l.h * (compact ? 0.4 : 0.35) && iy <= l.h * (compact ? 0.24 : 0.12));
     });
   };
   const forced = zone._stickerForce || [];
@@ -7837,10 +7835,10 @@ function createCaseStory(section) {
 // ==========================================================
 
 const REVEAL_MAP = [
-  // Case: de review wordt erop geplakt, net als op de Durfladder
-  [".case_panel .review", "slap"],
-  // Durfladder: de reviews worden erop geplakt
-  ["[data-durf-step] .review", "slap"],
+  // Case: de review schuift rustig in, net als op de Durfladder (leeskaarten veren niet)
+  [".case_panel .review", "float"],
+  // Durfladder: idem
+  ["[data-durf-step] .review", "float"],
   // Cases komen uit de diepte naar voren: klein, laag en scheef, dan op hun plek (past bij de parallax)
   [".werk_img", "depth"],
   // Nieuwsbrief: de regels vallen in, dan wordt het paarse label erop geplakt en popt het laddertje
@@ -8699,6 +8697,19 @@ function dtContact(tpl, label) {
   return a;
 }
 
+// De tweede knop van de site (met rand), maar dan op paars: voor iets doen in het spel in plaats van een link
+function dtActie(tpl, label, onClick, vol) {
+  const b = bfCloseButton(tpl);
+  b.classList.remove("bf_close");
+  b.classList.add("dt_contact");
+  b.classList.toggle("is--rand", !vol);
+  b.removeAttribute("aria-label");
+  b.querySelectorAll(".button-052__text").forEach((t) => { t.textContent = label; });
+  b.querySelectorAll(".button-052__icon").forEach((i) => { i.innerHTML = dtPijl(); });
+  b.addEventListener("click", onClick);
+  return b;
+}
+
 // Achterkant van een kaart
 function dtRug(cls) {
   const e = dtMaak("div", `dt_rug ${cls || ""}`);
@@ -8943,7 +8954,7 @@ function dtAntwoord(i, kant = -1) {
 // ---- Uitslag: dezelfde zes kaarten, die oplichten tot de trede van je antwoorden ----
 function dtUitslag(oud) {
   const s = dt, r = DurfScore.scoreRound(s.antwoorden, DT_KAARTEN), n = r.level, u = s.uitslag, inzicht = DurfScore.insights(r, DT_INZICHT);
-  const nog = dtKnop("dt_link", n ? "Nog een potje" : "Opnieuw spelen", dtOpnieuw), boven = dtMaak("div", "dt_boven"), titel = dtMaak("h2", "dt_titel"), knoppen = dtMaak("div", "dt_knoppen"), tekst = dtMaak("div", "dt_tekst");
+  const nog = dtActie(s.tpl, n ? "Nog een potje" : "Opnieuw spelen", dtOpnieuw, !n), boven = dtMaak("div", "dt_boven"), titel = dtMaak("h2", "dt_titel"), knoppen = dtMaak("div", "dt_knoppen"), tekst = dtMaak("div", "dt_tekst");
   s.live.textContent = "Je uitslag staat klaar.";
   titel.tabIndex = -1;
   u.textContent = "";
@@ -9490,7 +9501,7 @@ function initDurf(c) {
       texts.filter(fresh).forEach(durfHide);
       const media = extras.filter(fresh).map((el) => {
         const target = el.matches(".werk_card") ? el.querySelector(".werk_img") || el : el;
-        target._revealType = el.matches(".review") ? "slap" : "depth";
+        target._revealType = el.matches(".review") ? "float" : "depth";
         hideForReveal(target);
         return target;
       });
@@ -9903,9 +9914,9 @@ const TR_MAP = [
    ".blok_punt > h4, .blok_punt > .text_main, .blok_lijst_item > .text_main", "lines"],
   [".blok_dot", "pop"],
   [".blok_beeld", "media", "wipe", "wipe"],
-  // Kaarten (4): elke kaart wordt erop geplakt zoals de resultaten, de tekst erin gaat mee als geheel.
+  // Kaarten (4): een kaart met een alinea schuift rustig in, zonder veren; de tekst erin gaat mee als geheel.
   // Werkwijze: per stap popt het nummer en valt de tekst per regel in (de lijn: zie initBlokStappen)
-  [".blok_kaart", "media", "slap", "pop"],
+  [".blok_kaart", "media", "float", "pop"],
   [".blok_stap_nr", "pop"],
   [".blok_stap_kop > h5, .blok_stap > .blok_tekst", "lines"],
   [".hero_section h1, .hero_section .text_main, .work_container > h2, .card-stack__item-h, .card-stack__item-p, " +
@@ -9925,8 +9936,8 @@ const TR_MAP = [
   ["footer.footer .text_main, footer.footer .text_small", "lines"],
   [".result", "media", "slap", "pop"],
   [".dropping-stack", "media", "pop", "pop"],
-  // Ballonnen worden erop geplakt, bij de wissel net als bij scrollen (Durfladder, case)
-  [".review", "media", "slap", "pop"],
+  // Ballonnen schuiven rustig in, bij de wissel net als bij scrollen (Durfladder, case)
+  [".review", "media", "float", "pop"],
   // De boog boven de footer: de kaarten zelf, in willekeurige volgorde (zoals bij scrollen)
   [".radial-cards-marquee .demo-card", "media", "pop", "pop"],
   // Brandfilm (home): het blok veegt in en uit zoals de andere beelden, de sticker erop wordt erop geplakt
@@ -9958,7 +9969,15 @@ function labelLastWord(c) {
   });
 }
 
+// Een paginakop van één woord met een streepje ("E-commerce") hoort op één regel te blijven (zie .is--een-regel)
+function keepOneLine(c) {
+  c.querySelectorAll("h1").forEach((h) => {
+    if (/^\S+-\S+$/.test(h.textContent.trim())) h.classList.add("is--een-regel");
+  });
+}
+
 function applyTrMap(c) {
+  keepOneLine(c);
   labelLastWord(c);
   tidyCase(c);
   tidyCaseLists(c);
