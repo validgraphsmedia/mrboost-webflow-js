@@ -3134,11 +3134,6 @@ function splitTags(scope = document) {
   });
 }
 
-// ==========================================================
-// DROPPING CARD STACK
-// [data-dropping-stack-init] op de wrapper; kaarten en controls via data-attributen.
-// ==========================================================
-
 let draggablePromise = null;
 
 // Zelfde versie als de GSAP-core die Webflow laadt
@@ -3169,345 +3164,63 @@ function loadDraggable() {
   return draggablePromise;
 }
 
-function initDroppingCardsStack(scope = document) {
-  const stacks = [
-    ...(scope.nodeType === 1 && scope.matches("[data-dropping-stack-init]") ? [scope] : []),
-    ...scope.querySelectorAll("[data-dropping-stack-init]"),
-  ];
+// ==========================================================
+// SCROLLSTAPEL (home) — de diensten (.card-stack) en de cases uit het CMS (.dropping-stack) bewegen hetzelfde:
+// elke kaart blijft staan (sticky, zie global.css), de volgende schuift eroverheen en de vorige kantelt naar
+// achteren weg en wordt donker. Eén GSAP-tijdlijn per kaart, aan de scroll. Eerst deed de browser dit zelf
+// (animation-timeline in de embed), los van Lenis: dat liep in Safari niet gelijk met de rest van de pagina.
+// ==========================================================
+const STACKS = ".card-stack, [data-card-stack], .dropping-stack.is--stapel";
+const STACK_AWAY = { rotationX: 25, scale: 0.85, dim: 0.55, perspective: 960 };
+const stackItems = (stack) => [...stack.querySelectorAll(".card-stack__item, [data-card-stack-item], [data-dropping-stack-item]")];
 
-  stacks.forEach((stackEl) => {
-    if (stackEl._droppingStackDestroy) return;
+// De cases: van losse CMS-lijst naar scrollstapel. Vóór het meten, want de pagina wordt er langer van.
+function prepareCaseStack(scope = document) {
+  scope.querySelectorAll("[data-dropping-stack-init]").forEach((stack) => stack.classList.add("is--stapel"));
+}
 
-    const list = stackEl.querySelector(".dropping-stack__list");
-    if (!list) return;
-
-    const originalCards = [...list.querySelectorAll("[data-dropping-stack-item]")];
-    if (originalCards.length < 3) return;
-
-    // Draggable laden we pas als er een stack op de pagina staat; daarna deze stack alsnog opzetten
-    if (!window.Draggable) {
-      afterTransition(() => loadDraggable()
-        .then(() => { if (stackEl.isConnected && stackEl.offsetParent) initDroppingCardsStack(stackEl); })
-        .catch(() => console.warn("Stercq: GSAP Draggable kon niet laden")));
-      return;
-    }
-
-    const visibleCount = 4;
-    const minTotalForLoop = 5;
-    const duration = 0.75;
-    const mainEase = "osmo";
-    const dragThresholdPercent = 20;
-    const originalStyles = new Map(originalCards.map((card) => [card, card.getAttribute("style")]));
-    const generatedCards = [];
-    const listeners = [];
-
-    let cards = [...originalCards];
-    const setsNeeded = Math.ceil(minTotalForLoop / cards.length);
-    const clonesToAdd = (setsNeeded * cards.length) - cards.length;
-
-    for (let i = 0; i < clonesToAdd; i++) {
-      const clone = cards[i % originalCards.length].cloneNode(true);
-      clone.setAttribute("aria-hidden", "true");
-      clone.setAttribute("data-dropping-stack-generated", "");
-      clone.removeAttribute("id");
-      clone.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
-      generatedCards.push(clone);
-      list.appendChild(clone);
-    }
-    cards = [...list.querySelectorAll("[data-dropping-stack-item]")];
-
-    // Een kopie neemt de inkomstand van zijn origineel over (rise: 3rem lager), maar de reveal kende hem niet:
-    // dan bleef hij lager hangen. Al binnen of onderweg: meteen mee omhoog. Nog niet: de reveal neemt hem mee.
-    generatedCards.forEach((clone, i) => {
-      const src = originalCards[i % originalCards.length].querySelector(".dropping-stack-card");
-      const card = clone.querySelector(".dropping-stack-card");
-      if (!src || !card) return;
-      if (src._revealType) card._revealType = src._revealType;
-      if (src._entered || src._revealFired) gsap.to(card, { y: 0, duration: 0.6, ease: "power3.out" });
+function initStackAway(c) {
+  if (reducedMotion || !c) return;
+  c.querySelectorAll(STACKS).forEach((stack) => {
+    if (stack._away) return;
+    const items = stackItems(stack);
+    if (items.length < 2) return;
+    // Het raster waar de kaarten in liggen: per kaart één rij van een schermhoogte
+    const grid = items[0].parentElement;
+    const row = () => grid.offsetHeight / items.length;
+    const stick = () => parseFloat(getComputedStyle(items[0]).top) || 0;
+    const tls = items.slice(0, -1).map((item, i) => {
+      const dim = document.createElement("div");
+      dim.className = "stapel_dim";
+      dim.setAttribute("aria-hidden", "true");
+      item.append(dim);
+      // Meten aan de stapel zelf: een kaart die al vaststaat geeft zijn echte plek niet meer
+      const nextTop = () => layoutTop(grid) + row() * (i + 1);
+      return gsap.timeline({
+        defaults: { ease: "none", duration: 1 },
+        scrollTrigger: {
+          trigger: grid,
+          start: () => nextTop() - vh(),
+          end: () => nextTop() - stick(),
+          scrub: true,
+          invalidateOnRefresh: true,
+          refreshPriority: -1,
+        },
+      })
+        .fromTo(item, { rotationX: 0, scale: 1, transformPerspective: STACK_AWAY.perspective, transformOrigin: "50% 100%" },
+          { rotationX: STACK_AWAY.rotationX, scale: STACK_AWAY.scale, immediateRender: false }, 0)
+        .fromTo(dim, { opacity: 0 }, { opacity: STACK_AWAY.dim, immediateRender: false }, 0);
     });
-
-    const total = cards.length;
-    let activeIndex = 0;
-    let isAnimating = false;
-    let dragCard = null;
-    let draggableInstance = null;
-    let limitX = 1;
-    let limitY = 1;
-    let offsetX = "0px";
-    let offsetY = "0px";
-    let isActive = true;
-
-    const nextBtn = stackEl.querySelector("[data-dropping-stack-next]");
-    const prevBtn = stackEl.querySelector("[data-dropping-stack-prev]");
-    const collectionEl = stackEl.querySelector("[data-dropping-stack-collection]");
-    const mod = (n, m) => ((n % m) + m) % m;
-    const cardAt = (offset) => cards[mod(activeIndex + offset, total)];
-    const getUnitValue = (value, depth) => {
-      const amount = parseFloat(value) || 0;
-      const unit = String(value).replace(/[0-9.-]/g, "") || "px";
-      return (amount * depth) + unit;
-    };
-
-    function updateOffsetsFromPadding() {
-      if (!collectionEl) return;
-      const styles = getComputedStyle(collectionEl);
-      const padRight = parseFloat(styles.paddingRight) || 0;
-      const padLeft = parseFloat(styles.paddingLeft) || 0;
-      const padBottom = parseFloat(styles.paddingBottom) || 0;
-      const padTop = parseFloat(styles.paddingTop) || 0;
-      const steps = Math.max(1, visibleCount - 1);
-      const usePadX = Math.max(padRight, padLeft);
-      const usePadY = Math.max(padBottom, padTop);
-      const signX = padLeft > padRight ? -1 : 1;
-      const signY = padTop > padBottom ? -1 : 1;
-      offsetX = `${(usePadX / steps) * signX}px`;
-      offsetY = `${(usePadY / steps) * signY}px`;
-    }
-
-    function updateDragLimits() {
-      if (!dragCard) return;
-      const rect = dragCard.getBoundingClientRect();
-      limitX = rect.width || 1;
-      limitY = rect.height || 1;
-    }
-
-    function applyState() {
-      updateOffsetsFromPadding();
-
-      cards.forEach((card) => {
-        gsap.set(card, {
-          opacity: 0,
-          pointerEvents: "none",
-          zIndex: 0,
-          x: 0,
-          y: 0,
-          xPercent: 0,
-          yPercent: 0,
-        });
-      });
-
-      for (let depth = 0; depth < visibleCount; depth++) {
-        const card = cardAt(depth);
-        const xVal = getUnitValue(offsetX, depth);
-        const yVal = getUnitValue(offsetY, depth);
-        const state = {
-          opacity: 1,
-          zIndex: 999 - depth,
-          pointerEvents: depth === 0 ? "auto" : "none",
-        };
-
-        if (offsetX.includes("%")) state.xPercent = parseFloat(xVal);
-        else state.x = xVal;
-        if (offsetY.includes("%")) state.yPercent = parseFloat(yVal);
-        else state.y = yVal;
-        gsap.set(card, state);
-      }
-
-      dragCard = cardAt(0);
-      gsap.set(dragCard, { touchAction: "none" });
-      updateDragLimits();
-
-      draggableInstance?.kill();
-      const magnetize = (raw, limit) => {
-        const sign = Math.sign(raw) || 1;
-        return sign * limit * Math.tanh(Math.abs(raw) / limit);
-      };
-
-      draggableInstance = Draggable.create(dragCard, {
-        type: "x,y",
-        inertia: false,
-        // De eigen handen (global.css): open als je erboven bent, dicht terwijl je sleept
-        cursor: "var(--cursor-grab, grab)",
-        activeCursor: "var(--cursor-grabbing, grabbing)",
-        onPress() {
-          if (isAnimating) return;
-          gsap.killTweensOf(dragCard);
-          gsap.set(dragCard, { zIndex: 2000, opacity: 1 });
-        },
-        onDrag() {
-          if (isAnimating) return;
-          gsap.set(dragCard, {
-            x: magnetize(this.x, limitX),
-            y: magnetize(this.y, limitY),
-            opacity: 1,
-          });
-        },
-        onRelease() {
-          if (isAnimating) return;
-          const currentX = gsap.getProperty(dragCard, "x");
-          const currentY = gsap.getProperty(dragCard, "y");
-          const movedXPercent = Math.abs(currentX) / limitX * 100;
-          const movedYPercent = Math.abs(currentY) / limitY * 100;
-          const movedPercent = Math.max(movedXPercent, movedYPercent);
-
-          if (movedPercent >= dragThresholdPercent) {
-            animateNext(true, currentX, currentY);
-            return;
-          }
-
-          gsap.to(dragCard, {
-            x: 0,
-            y: 0,
-            opacity: 1,
-            duration: 1,
-            ease: "elastic.out(1, 0.7)",
-            onComplete: applyState,
-          });
-        },
-      })[0];
-    }
-
-    function animateNext(fromDrag = false, releaseX = 0, releaseY = 0) {
-      if (isAnimating) return;
-      isAnimating = true;
-
-      const outgoing = cardAt(0);
-      const incomingBack = cardAt(visibleCount);
-      const tl = gsap.timeline({
-        defaults: { duration, ease: mainEase },
-        onComplete() {
-          activeIndex = mod(activeIndex + 1, total);
-          applyState();
-          isAnimating = false;
-        },
-      });
-
-      gsap.set(outgoing, { zIndex: 2000, opacity: 1 });
-      if (fromDrag) gsap.set(outgoing, { x: releaseX, y: releaseY });
-      tl.to(outgoing, { yPercent: 200 }, 0);
-      tl.to(outgoing, { opacity: 0, duration: duration * 0.2, ease: "none" }, duration * 0.4);
-
-      for (let depth = 1; depth < visibleCount; depth++) {
-        const xVal = getUnitValue(offsetX, depth - 1);
-        const yVal = getUnitValue(offsetY, depth - 1);
-        const move = { zIndex: 999 - (depth - 1) };
-        if (offsetX.includes("%")) move.xPercent = parseFloat(xVal);
-        else move.x = xVal;
-        if (offsetY.includes("%")) move.yPercent = parseFloat(yVal);
-        else move.y = yVal;
-        tl.to(cardAt(depth), move, 0);
-      }
-
-      const backX = getUnitValue(offsetX, visibleCount);
-      const backY = getUnitValue(offsetY, visibleCount);
-      const startX = getUnitValue(offsetX, visibleCount - 1);
-      const startY = getUnitValue(offsetY, visibleCount - 1);
-      const incomingSet = { opacity: 0, zIndex: 999 - visibleCount };
-      if (offsetX.includes("%")) incomingSet.xPercent = parseFloat(backX);
-      else incomingSet.x = backX;
-      if (offsetY.includes("%")) incomingSet.yPercent = parseFloat(backY);
-      else incomingSet.y = backY;
-      gsap.set(incomingBack, incomingSet);
-
-      const incomingTo = { opacity: 1 };
-      if (offsetX.includes("%")) incomingTo.xPercent = parseFloat(startX);
-      else incomingTo.x = startX;
-      if (offsetY.includes("%")) incomingTo.yPercent = parseFloat(startY);
-      else incomingTo.y = startY;
-      tl.to(incomingBack, incomingTo, 0);
-    }
-
-    function animatePrev() {
-      if (isAnimating) return;
-      isAnimating = true;
-
-      const incomingTop = cardAt(-1);
-      const leavingBack = cardAt(visibleCount - 1);
-      const tl = gsap.timeline({
-        defaults: { duration, ease: mainEase },
-        onComplete() {
-          activeIndex = mod(activeIndex - 1, total);
-          applyState();
-          isAnimating = false;
-        },
-      });
-
-      gsap.set(leavingBack, { zIndex: 1 });
-      gsap.set(incomingTop, { opacity: 0, x: 0, xPercent: 0, y: 0, yPercent: -200, zIndex: 2000 });
-      tl.to(incomingTop, { yPercent: 0 }, 0);
-      tl.to(incomingTop, { opacity: 1, duration: duration * 0.2, ease: "none" }, duration * 0.3);
-
-      for (let depth = 0; depth < visibleCount - 1; depth++) {
-        const xVal = getUnitValue(offsetX, depth + 1);
-        const yVal = getUnitValue(offsetY, depth + 1);
-        const move = { zIndex: 999 - (depth + 1) };
-        if (offsetX.includes("%")) move.xPercent = parseFloat(xVal);
-        else move.x = xVal;
-        if (offsetY.includes("%")) move.yPercent = parseFloat(yVal);
-        else move.y = yVal;
-        tl.to(cardAt(depth), move, 0);
-      }
-
-      const backX = getUnitValue(offsetX, visibleCount);
-      const backY = getUnitValue(offsetY, visibleCount);
-      const hideBack = { opacity: 0 };
-      if (offsetX.includes("%")) hideBack.xPercent = parseFloat(backX);
-      else hideBack.x = backX;
-      if (offsetY.includes("%")) hideBack.yPercent = parseFloat(backY);
-      else hideBack.y = backY;
-      tl.to(leavingBack, hideBack, 0);
-    }
-
-    const observer = "IntersectionObserver" in window
-      ? new IntersectionObserver((entries) => {
-          entries.forEach((entry) => {
-            isActive = entry.isIntersecting && entry.intersectionRatio >= 0.6;
-          });
-        }, { threshold: [0, 0.6, 1] })
-      : null;
-    observer?.observe(stackEl);
-
-    const onKeyDown = (event) => {
-      // Al afgehandeld (bv. een sticker die je met de pijltjes verschuift)
-      if (event.defaultPrevented || !isActive || isAnimating) return;
-      const target = event.target;
-      const tag = target?.tagName?.toLowerCase() || "";
-      if (["input", "textarea", "select"].includes(tag) || target?.isContentEditable) return;
-
-      if (event.key === "ArrowRight") {
-        event.preventDefault();
-        animateNext();
-      } else if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        animatePrev();
-      }
-    };
-
-    const addListener = (element, type, handler) => {
-      if (!element) return;
-      element.addEventListener(type, handler);
-      listeners.push(() => element.removeEventListener(type, handler));
-    };
-    const onResize = () => applyState();
-
-    addListener(window, "keydown", onKeyDown);
-    addListener(window, "resize", onResize);
-    addListener(nextBtn, "click", () => animateNext());
-    addListener(prevBtn, "click", animatePrev);
-    applyState();
-
-    stackEl._droppingStackDestroy = () => {
-      observer?.disconnect();
-      listeners.forEach((removeListener) => removeListener());
-      draggableInstance?.kill();
-      gsap.killTweensOf(cards);
-      originalCards.forEach((card) => {
-        const style = originalStyles.get(card);
-        if (style == null) card.removeAttribute("style");
-        else card.setAttribute("style", style);
-      });
-      generatedCards.forEach((card) => card.remove());
-      stackEl._droppingStackDestroy = null;
+    stack._away = () => {
+      tls.forEach((tl) => { tl.scrollTrigger?.kill(); tl.kill(); });
+      items.forEach((item) => { gsap.set(item, { clearProps: "transform" }); item.querySelector(":scope > .stapel_dim")?.remove(); });
+      stack._away = null;
     };
   });
 }
 
-function destroyDroppingCardsStack(scope = document) {
-  const stacks = [
-    ...(scope.nodeType === 1 && scope.matches("[data-dropping-stack-init]") ? [scope] : []),
-    ...scope.querySelectorAll("[data-dropping-stack-init]"),
-  ];
-  stacks.forEach((stackEl) => stackEl._droppingStackDestroy?.());
+function destroyStackAway(c) {
+  c?.querySelectorAll(STACKS).forEach((stack) => stack._away?.());
 }
 
 // ==========================================================
@@ -7451,21 +7164,6 @@ function caseHeroFilm(root) {
   if (knop && !card.querySelector(".open_vid")) card.prepend(knop.cloneNode(true));
 }
 
-// De vondst (CMS-veld "Verhaal: kop"): de eerste zin staat op de casekaarten en onder de klantnaam, de rest is
-// de kop van het verhaal. Eén zin: dan alleen op de kaarten en als kop van het verhaal, zodat er niets dubbel staat.
-function caseVondst(scope) {
-  scope.querySelectorAll("[data-vondst]").forEach((el) => {
-    if (el._vondst) return;
-    el._vondst = true;
-    const [, eerste, rest] = el.textContent.trim().match(/^(.+?[.!?])\s+(\S.*)$/s) || [];
-    if (eerste) el.textContent = eerste;
-    if (!el.closest(".case_hero")) return;
-    const kop = scope.querySelector(".case_panel.is--intro .case_text > h2");
-    if (rest && kop) kop.textContent = rest;
-    else if (!rest) el.remove();
-  });
-}
-
 function tidyCase(scope = document) {
   const root = scope.nodeType === 1 ? scope : document;
   if (!root.querySelector(".case_story, .case_hero")) return;
@@ -7490,7 +7188,6 @@ function tidyCase(scope = document) {
     }
   }
   caseHeroFilm(root);
-  caseVondst(root);
   // Cijfers
   root.querySelectorAll(".case_stats > .result").forEach((card) => {
     if (caseEmpty(card.querySelector("h1, h2, h3, h4"))) card.remove();
@@ -7523,7 +7220,6 @@ function tidyCaseLists(scope = document) {
     const img = item.querySelector(".werk_img img, .dropping-stack-card__visual img");
     if (img && caseImgEmpty(img)) item.remove();
   });
-  caseVondst(root);
   // Casekaarten op home en de dienstpagina's: het adres uit data-case-slug zolang de link leeg is
   root.querySelectorAll("a[data-case-slug]").forEach((a) => {
     const slug = a.getAttribute("data-case-slug").trim();
@@ -7843,17 +7539,13 @@ const REVEAL_MAP = [
   [".werk_img", "depth"],
   // Nieuwsbrief: de regels vallen in, dan wordt het paarse label erop geplakt en popt het laddertje
   [".cta_items_wrap h2, .gtn_wrap h2, [data-tag-title]", "tag-title"],
-  // Kaarten schuiven rustig één voor één de stapel in
-  [".dropping-stack-card", "rise"],
   // Beelden in de boog boven de footer poppen erin (de kaart, niet het item: dat staat al gedraaid op zijn plek)
   [".radial-cards-marquee .demo-card", "pop"],
 ];
 // Groepen: de container bepaalt wanneer, de onderdelen komen na elkaar. [container, onderdelen, volgorde]
 // Een kaart in de boog kan buiten beeld staan tot hij rond draait, dus die gaan samen met de boog.
-// De stapel: de achterste eerst, de voorste valt als laatste bovenop.
 const REVEAL_GROUPS = [
   [".radial-cards-marquee", ".demo-card", "random", 0.05],
-  [".dropping-stack", ".dropping-stack-card", "back-first", 0.1],
 ];
 const REVEAL_SKIP = "._100vh_sectie, [data-scene], .review_wrapper, [data-review-talk], .marquee-advanced, [data-reveal-skip], [data-reveal], .w-form-done, .w-form-fail";
 // Wrappers met een data-tr die zelf niet ontvouwen: hun inhoud doet het
@@ -7890,8 +7582,7 @@ function hideForReveal(el) {
 // Zichtbaar in zijn groep: kijk naar het item van de stapel, niet naar de directe ouder
 // (in het CMS zit er een link tussen de kaart en het item)
 function groupItemShown(el) {
-  const holder = el.closest("[data-dropping-stack-item]") || el.parentElement;
-  return parseFloat(getComputedStyle(holder).opacity) > 0.05;
+  return parseFloat(getComputedStyle(el.parentElement).opacity) > 0.05;
 }
 
 function revealEl(el, delay = 0) {
@@ -7967,7 +7658,6 @@ function initScrollReveals(c) {
         // Alleen wat zichtbaar is telt mee voor de volgorde (de stapel heeft verborgen kopieën)
         let list = now.filter(groupItemShown);
         const rest = now.filter((el) => !list.includes(el));
-        if (order === "back-first") list = list.reverse();
         if (order === "random") list = gsap.utils.shuffle(list.slice());
         list.forEach((el, i) => revealEl(el, i * each));
         rest.forEach((el) => revealEl(el, 0));
@@ -8037,7 +7727,8 @@ function initParallaxCards(c) {
         trigger: el,
         start: () => layoutTop(el) - vh(),
         end: () => layoutTop(el) + el.offsetHeight,
-        scrub: 0.6,
+        // Zonder naloop: Lenis maakt het scrollen al zacht, dubbel zacht voelde los
+        scrub: true,
         invalidateOnRefresh: true,
       },
     });
@@ -8045,18 +7736,12 @@ function initParallaxCards(c) {
 }
 
 // ==========================================================
-// GEPASSEERD — wat je voorbij scrolt, zakt een fractie terug (de tegenhanger van de reveal)
-// Alleen de hero (en wat data-pass heeft): die krimpt tot PASS_SCALE terwijl zijn onderkant van 45% naar de
-// bovenrand gaat. Schaalpunt onderaan in het midden: hij wijkt rustig terug. Alleen scale, dus geen layout.
-// Eerst deden ook de kopblokken, cases, FAQ-items, nieuwsbrief en de shuffle-stapel mee: dan stond er nooit
-// iets stil (alles kwam binnen én ging weer weg). Zet het per element aan met data-pass (data-pass="0.9" eigen
-// maat), of uit met data-pass="none".
-// Niet in scènes en pins (die hebben hun eigen verhaal) en niet op de Durfladder (die lees je omhoog).
-// De stapelkaarten op home: dat doet de CSS in de embed (kantelen en donker worden). Alleen in een browser
-// zonder scroll-timelines (Firefox) zakt de vorige kaart hier een stap terug.
+// GEPASSEERD — alleen waar je er in Webflow om vraagt (data-pass, of data-pass="0.9" voor een eigen maat):
+// het blok krimpt een fractie terwijl je het voorbij scrolt. De hero deed dat eerst altijd: de tekst zakte dan
+// in elkaar terwijl de stickers eromheen bleven staan. Wat je leest blijft nu staan zoals het staat.
 // ==========================================================
 
-const PASS_SELECTOR = "[data-pass], .hero_content_wrap, .case_hero";
+const PASS_SELECTOR = "[data-pass]";
 const PASS_SCALE = 0.92;
 
 function initPassShrink(c) {
@@ -8080,33 +7765,11 @@ function initPassShrink(c) {
       },
     });
   });
-  // Stapelkaarten (sticky): de oorsprong komt uit Webflow (onderkant midden). Kan de browser het zelf (de
-  // CSS in de embed, met animation-timeline), dan niet ook nog hier: dat was dubbel.
-  if (window.CSS?.supports?.("animation-timeline: view()")) return;
-  c.querySelectorAll(".card-stack, [data-card-stack]").forEach((stack) => {
-    const items = [...stack.querySelectorAll(":scope > .card-stack__item, :scope > [data-card-stack-item]")];
-    items.forEach((item, i) => {
-      const next = items[i + 1];
-      if (!next || item._pass) return;
-      item._pass = gsap.fromTo(item, { scale: 1 }, {
-        scale: 0.92,
-        ease: "none",
-        immediateRender: false,
-        scrollTrigger: {
-          trigger: next,
-          start: "top bottom",
-          end: () => `top ${parseFloat(getComputedStyle(next).top) || 0}px`,
-          scrub: true,
-          invalidateOnRefresh: true,
-        },
-      });
-    });
-  });
 }
 
 function destroyPassShrink(c) {
   if (!c) return;
-  c.querySelectorAll(`${PASS_SELECTOR}, .card-stack__item, [data-card-stack-item]`).forEach((el) => {
+  c.querySelectorAll(PASS_SELECTOR).forEach((el) => {
     if (!el._pass) return;
     el._pass.scrollTrigger?.kill();
     el._pass.kill();
@@ -9601,7 +9264,7 @@ function preparePage(container) {
   initCaseStats(container);
   splitTags(container);
   tidyCaseLists(container);
-  initDroppingCardsStack(container);
+  prepareCaseStack(container);
   initStackedCardsSlider(container);
   initEyes(container);
   initReviewTalk(container);
@@ -9632,6 +9295,7 @@ function initPage(container, { stickers = true } = {}) {
   initDurf(container || document);
   initParallaxCards(container);
   initPassShrink(container);
+  initStackAway(container);
   initBlokStappen(container || document);
   initCaseHover(container);
   markHoverCards(container);
@@ -9833,7 +9497,6 @@ function destroyPageSteps(container, { triggers = true } = {}) {
     () => destroyFormValidate(container),
     () => destroyEyes(container),
     () => destroyReviewTalk(container),
-    () => destroyDroppingCardsStack(container),
     () => destroyStackedCardsSlider(container),
     () => destroyStickerZones(container),
     () => destroyDarkScenes(container),
@@ -9843,6 +9506,7 @@ function destroyPageSteps(container, { triggers = true } = {}) {
     () => destroyWordmarkIn(container),
     () => destroyDurf(container),
     () => destroyPassShrink(container),
+    () => destroyStackAway(container),
     () => destroyCaseHover(container),
   ];
 }
@@ -9916,14 +9580,16 @@ const TR_MAP = [
   [".blok_beeld", "media", "wipe", "wipe"],
   // Kaarten (4): een kaart met een alinea schuift rustig in, zonder veren; de tekst erin gaat mee als geheel.
   // Werkwijze: per stap popt het nummer en valt de tekst per regel in (de lijn: zie initBlokStappen)
-  [".blok_kaart", "media", "float", "pop"],
+  [".blok_kaart_kop > h3", "pop"],
+  [".blok_kaart_kop > h5, .blok_kaart > .blok_tekst", "lines"],
+  [".blok_kaart", "media", "float", "wipe"],
   [".blok_stap_nr", "pop"],
   [".blok_stap_kop > h5, .blok_stap > .blok_tekst", "lines"],
-  [".hero_section h1, .hero_section .text_main, .work_container > h2, .card-stack__item-h, .card-stack__item-p, " +
+  [".hero_section h1, .hero_section .text_main, .work_container > h2, .card-stack__item-h, .card-stack__item-p, .dropping-stack-card__h, .dropping-stack-card__p, " +
    ".text_wrap_resultaten h3, .text_wrap_review h2, .faq_wrap .text_wrap h2, .cta_items_wrap .text_main, " +
-   ".werk_card > h4, .werk_card > .text_main, .werk_card > [data-vondst], .case_hero_text > [data-vondst], .heading_wrap h3, .contact_hero_wrap h2, .contact_list .text_main, ._404 h2, .text_main-2, " +
+   ".werk_card > h4, .werk_card > .text_main, .heading_wrap h3, .contact_hero_wrap h2, .contact_list .text_main, ._404 h2, .text_main-2, " +
    ".slogan_wrap_footer .text_main", "lines"],
-  [".hero_section.werk, .card-stack__item, ._100vh_sectie, .purple_bg, .sidebar, .color_container, footer.footer", "wipe"],
+  [".hero_section.werk, .card-stack__item, .dropping-stack__item, ._100vh_sectie, .purple_bg, .sidebar, .color_container, footer.footer", "wipe"],
   // Werk: de cases komen uit de diepte naar voren (zoals bij scrollen)
   [".werk_img", "media", "depth", "wipe"],
   [".cta_items_wrap .icon-embed-custom-7", "sticker"],
@@ -9935,9 +9601,8 @@ const TR_MAP = [
   // Footer: de tekst valt per regel, net als op de rest van de pagina; het zwarte vlak veegt erna weg
   ["footer.footer .text_main, footer.footer .text_small", "lines"],
   [".result", "media", "slap", "pop"],
-  [".dropping-stack", "media", "pop", "pop"],
   // Ballonnen schuiven rustig in, bij de wissel net als bij scrollen (Durfladder, case)
-  [".review", "media", "float", "pop"],
+  [".review", "media", "float", "float"],
   // De boog boven de footer: de kaarten zelf, in willekeurige volgorde (zoals bij scrollen)
   [".radial-cards-marquee .demo-card", "media", "pop", "pop"],
   // Brandfilm (home): het blok veegt in en uit zoals de andere beelden, de sticker erop wordt erop geplakt
@@ -10571,7 +10236,6 @@ function setInitialStates(c) {
       p.pop = p.pop.filter((el) => !items.includes(el));
       const type = IN[revealType(items[0])] ? revealType(items[0]) : "pop";
       let shown = items.filter(groupItemShown);
-      if (order === "back-first") shown = shown.reverse();
       if (order === "random") shown = gsap.utils.shuffle(shown.slice());
       items.forEach((el) => { el._entered = true; gsap.set(el, IN[type].from(el)); });
       wrap._entered = true;

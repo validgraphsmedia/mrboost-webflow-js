@@ -2158,7 +2158,6 @@ html.pl-running [data-cookie] {
 
 .dropping-stack__list.w-dyn-items > .w-dyn-item:nth-child(4n+3) .dropping-stack-card {
   background-color: var(--_colors---lila);
-  color: #f4f4f4;
 }
 
 .dropping-stack__list.w-dyn-items > .w-dyn-item:nth-child(4n+4) .dropping-stack-card {
@@ -2166,8 +2165,8 @@ html.pl-running [data-cookie] {
   border: 1.5px solid var(--_colors---zwart);
 }
 
-/* Op de crème kaart is crème tekst onleesbaar: kop en tags zwart (zoals de vaste kaart is--light) */
-.dropping-stack__list.w-dyn-items > .w-dyn-item:nth-child(4n+4) :is(.dropping-stack-card__h, .dropping-stack-card__words, .dropping-stack-card__p) {
+/* Op de lila en de crème kaart zwarte kop en tags, zoals op de andere lila en crème kaarten */
+.dropping-stack__list.w-dyn-items > .w-dyn-item:is(:nth-child(4n+3), :nth-child(4n+4)) :is(.dropping-stack-card__h, .dropping-stack-card__words, .dropping-stack-card__p) {
   color: var(--_colors---zwart);
 }
 
@@ -3473,38 +3472,8 @@ button.dt_trede:focus-visible {
 }
 
 /* ==========================================================
-   CASES — het werk groot bovenaan en de vondst bij elke case
+   CASES — het werk groot bovenaan
    ========================================================== */
-[data-vondst] {
-  margin: 0;
-  color: var(--_colors---paars);
-  font-family: var(--_typography---headings--font-family);
-  font-size: var(--_typography---font-size--h6);
-  line-height: 1.05;
-  text-transform: uppercase;
-  text-wrap: balance;
-}
-
-[data-vondst]:empty,
-[data-vondst].w-dyn-bind-empty {
-  display: none;
-}
-
-.case_hero_text > [data-vondst] {
-  margin-top: calc(var(--_spacing---section--3) * -0.35);
-  font-size: var(--_typography---font-size--h4);
-}
-
-.werk_card > h4 + [data-vondst] {
-  margin-top: calc(var(--_spacing---section--2) * -0.4);
-}
-
-.dropping-stack-card [data-vondst] {
-  margin-top: 1.25rem;
-  font-size: var(--_typography---font-size--h5);
-  color: inherit;
-}
-
 .case_hero_media .play_vid {
   width: 5.5rem;
   height: 5.5rem;
@@ -3613,4 +3582,90 @@ button.dt_trede:focus-visible {
     font-size: min(var(--_typography---font-size--h1), 20.5vw);
     white-space: nowrap;
   }
+}
+
+/* ==========================================================
+   SCROLLSTAPEL (23 dec) — diensten en cases op home bewegen hetzelfde (zie initStackAway in global.js)
+   ========================================================== */
+/* De kanteling loopt via GSAP, gelijk met de scroll; niet ook nog via de browser (embed) */
+.card-stack > .card-stack__item {
+  animation: none;
+  will-change: transform;
+}
+
+.stapel_dim {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  background-color: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dropping-stack.is--stapel {
+  --stack-row: 100vh;
+  --stack-row: 100svh;
+  --stack-top: calc(var(--stack-row) * 0.2);
+  display: block;
+  width: 100%;
+  max-width: 60em;
+}
+
+.dropping-stack.is--stapel .dropping-stack__collection {
+  padding: 0;
+}
+
+.dropping-stack.is--stapel .dropping-stack__list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: var(--stack-row);
+  align-items: start;
+  justify-content: stretch;
+}
+
+.dropping-stack.is--stapel .dropping-stack__list > .dropping-stack__item.w-dyn-item {
+  position: sticky;
+  top: var(--stack-top);
+  width: 100%;
+  height: calc(var(--stack-row) - 2 * var(--stack-top));
+  border-radius: 2em;
+  transform-origin: 50% 100%;
+  will-change: transform;
+  user-select: auto;
+}
+
+.dropping-stack.is--stapel .wrap_in_link,
+.dropping-stack.is--stapel .dropping-stack-card {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.dropping-stack.is--stapel .dropping-stack-card {
+  border-radius: inherit;
+}
+
+.dropping-stack.is--stapel .wrap_in_link {
+  border-radius: inherit;
+}
+
+.dropping-stack.is--stapel .dropping-stack-card__before {
+  display: none;
+}
+
+@media screen and (min-width: 768px) {
+  .dropping-stack.is--stapel .dropping-stack-card__visual {
+    width: 46%;
+  }
+}
+
+/* Dienstkaarten: per rij op dezelfde hoogte (de trapvorm hoorde bij de schuine kaarten) */
+.blok_kaarten > .blok_kaart {
+  margin-top: 0;
+}
+
+/* Het lege vakje van de spamcheck telde mee als rij: op de telefoon werd de pagina onder het scrollen 21px langer */
+form > div:empty:not([class]) {
+  display: none;
 }
