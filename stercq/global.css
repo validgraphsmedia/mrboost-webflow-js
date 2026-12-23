@@ -2375,3 +2375,182 @@ section[id] {
 [data-cookie-card] {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--_colors---creme, #eeeae1) 28%, transparent);
 }
+
+/* ==========================================================
+   JURYRONDE (23 dec): cookiekaart, rand om de menubalk, koppen en klikvlakken
+   ========================================================== */
+
+/* Cookiekaart: kleiner, zodat hij de hero niet meer afdekt. Prima en Weigeren blijven even groot en even opvallend */
+[data-cookie] {
+  --button-052-height: 2.75rem;
+  width: 21rem;
+  bottom: 1.5rem;
+  left: 1.5rem;
+}
+
+[data-cookie-card] {
+  padding: 1.125rem 1.125rem 1rem;
+}
+
+[data-cookie-title] {
+  margin-bottom: 0.875rem;
+  font-size: 1.375rem;
+}
+
+[data-cookie-eyes] {
+  width: 3.25rem;
+  top: -1.25rem;
+}
+
+[data-cookie] .cookie_actions {
+  margin-top: 0.875rem;
+  gap: 0.5rem;
+}
+
+[data-cookie] .cookie_button,
+[data-cookie] .cookie_button > .button-052 {
+  flex: 1 1 0;
+}
+
+[data-cookie] .button-052__text-wrap {
+  flex: 1 1 auto;
+  padding-inline: 0.75rem;
+}
+
+/* "Opslaan" blijft een gewone knop: uitgerekt schoof het label bij hover buiten de kaart */
+[data-cookie] [data-cookie-view="prefs"] .cookie_button,
+[data-cookie] [data-cookie-view="prefs"] .cookie_button > .button-052 {
+  flex: 0 0 auto;
+}
+
+/* "Zelf kiezen": een gewone tekstlink links onder de twee knoppen */
+[data-cookie] [data-cookie-act="choose"] {
+  --button-052-height: 1.75rem;
+  flex: 1 0 100%;
+}
+
+[data-cookie] [data-cookie-act="choose"] > .button-052 {
+  flex: 0 0 auto;
+}
+
+[data-cookie-act="choose"] .button-052__icon-wrap {
+  display: none;
+}
+
+html [data-cookie-act="choose"] .button-052 .button-052__text-wrap {
+  translate: none;
+  rotate: none;
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+  color: var(--_colors---creme, #eeeae1);
+}
+
+[data-cookie-act="choose"] .button-052__text {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+}
+
+[data-cookie-act="choose"] .button-052:is(:hover, :focus-visible) .button-052__text {
+  text-decoration-thickness: 2px;
+}
+
+@media (max-width: 767px) {
+  [data-cookie] {
+    left: 0.75rem;
+    bottom: 0.75rem;
+  }
+}
+
+@media (max-width: 479px) {
+  [data-cookie] {
+    right: 0.75rem;
+    width: auto;
+  }
+
+  [data-cookie-text] {
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+}
+
+/* Menubalk: een dunne rand zodra je scrolt. Crème op crème leek hij koppen en foto's zomaar af te snijden.
+   De clip-path van de balk knipt een gewone rand weg, daarom loopt deze lijn met dezelfde maten mee naar binnen */
+@media (min-width: 992px) {
+  .header_bar::before {
+    content: "";
+    position: absolute;
+    inset: var(--hdr-y, 0px) calc(var(--hdr-x, 0px) - var(--hdr-peek, 0px));
+    border: 1px solid var(--_colors---zwart, #111);
+    border-radius: var(--_spacing---border--8, 0.5rem);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s;
+  }
+
+  .header[data-header-state="compact"] > .header_bar::before {
+    opacity: 1;
+  }
+}
+
+/* Telefoon: global.js zet data-scrolled zodra je van het begin van de pagina weg bent */
+@media (max-width: 991px) {
+  .bold-nav-full__bar.header {
+    box-shadow: 0 0 0 1px transparent;
+    transition: box-shadow 0.25s;
+  }
+
+  html[data-scrolled] [data-navigation-status="not-active"] .bold-nav-full__bar.header {
+    box-shadow: 0 0 0 1px var(--_colors---zwart, #111);
+  }
+}
+
+/* De hoofdkop is op contact en 404 (.h2) en op de documenten (.h3) een h1, maar houdt zijn eigen maat */
+h1.h2 {
+  font-size: var(--_typography---font-size--h2);
+  line-height: var(--_typography---line-height--h2);
+}
+
+h1.h3 {
+  font-size: var(--_typography---font-size--h3);
+  line-height: var(--_typography---line-height--h3);
+}
+
+/* Reviewkop op de dienstpagina's: gecentreerd, net als op home (stond links, met de review in het midden) */
+.regular_container.relative > .text_wrap_review {
+  width: 100%;
+}
+
+/* Footerlinks op telefoon: hoger klikvlak */
+@media (max-width: 767px) {
+  .footer a:not(.button-052) {
+    min-height: 1.5rem;
+  }
+
+  .footer a:not(.button-052):not(.wrap_in_link) {
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+/* Direct naar de inhoud: verschijnt alleen bij toetsenbordgebruik (global.js maakt hem aan) */
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 9000;
+  padding: 0.75rem 1rem;
+  border-radius: 4px;
+  background-color: var(--_colors---paars, #5800ff);
+  color: #fff;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+  outline: 2px solid var(--_colors---creme, #eeeae1);
+  outline-offset: 2px;
+}

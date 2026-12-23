@@ -331,6 +331,7 @@ function setNavigationStatus(isActive, { scroll = true } = {}) {
   if (navStatusEl.getAttribute("data-navigation-status") === target) return;
 
   navStatusEl.setAttribute("data-navigation-status", target);
+  labelMenuButton(isActive);
   if (!scroll) return;
   if (isActive) lockScroll();
   else unlockScroll();
@@ -338,6 +339,53 @@ function setNavigationStatus(isActive, { scroll = true } = {}) {
 
 function closeNavigation() {
   setNavigationStatus(false);
+}
+
+// De menuknop (drie streepjes) vertelt een schermlezer wat hij doet en of het menu open is
+function labelMenuButton(open) {
+  document.querySelectorAll('[data-navigation-toggle="toggle"]').forEach((btn) => {
+    btn.setAttribute("aria-label", open ? "Menu sluiten" : "Menu openen");
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+}
+
+// Namen voor links die alleen uit een logo bestaan, en een link om het menu over te slaan
+function initAccessNames() {
+  labelMenuButton(false);
+  document.querySelectorAll("a:has(> .logo_stercq):not([aria-label])").forEach((a) => a.setAttribute("aria-label", "Stercq, naar home"));
+  if (document.querySelector(".skip-link")) return;
+  const skip = document.createElement("a");
+  skip.className = "skip-link text_main";
+  skip.href = "#inhoud";
+  skip.textContent = "Naar de inhoud";
+  skip.setAttribute("data-barba-prevent", "");
+  skip.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const c = document.querySelector('[data-barba="container"]');
+    if (!c) return;
+    c.setAttribute("tabindex", "-1");
+    c.focus({ preventScroll: true });
+  });
+  document.body.prepend(skip);
+}
+
+// Telefoon: de menubalk krijgt een rand zodra je van het begin van de pagina weg bent (CSS: html[data-scrolled])
+let syncScrolled = () => {};
+function initScrolledState() {
+  let raf = 0;
+  const sync = () => {
+    raf = 0;
+    // Tijdens een wissel staan er twee pagina's: pas daarna weer kijken (zie de aanroep na de wissel)
+    if (document.documentElement.classList.contains("is-transitioning")) return;
+    const y = window.scrollY;
+    const up = isUpPage(document.querySelector('[data-barba="container"]'));
+    const dist = up ? document.documentElement.scrollHeight - window.innerHeight - y : y;
+    document.documentElement.toggleAttribute("data-scrolled", dist > 24);
+  };
+  window.addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(sync); }, { passive: true });
+  syncScrolled = sync;
+  sync();
 }
 
 // Een link naar de pagina waar je al bent (het logo op home, "Werk" op Werk): Barba doet dan niets.
@@ -10155,6 +10203,7 @@ function initBarba() {
     document.documentElement.classList.remove("is-transitioning");
     // Teruggekomen midden op een pagina: de header kiest meteen de stand die daar hoort
     updateHeaderState();
+    syncScrolled();
     cancelCaseMorph();
     announcePage(data.next.container);
     activateConsent(data.next.container);
@@ -10221,6 +10270,7 @@ function initBarba() {
           else if (anchor) restoreScroll(data.next.container, () => hashTop(anchor));
           else resetScroll(data.next.container);
           resetHeaderState(data.next.container);
+          document.documentElement.removeAttribute("data-scrolled");
           // Nu al laden: het klaarzetten hieronder kost toch even, dan lopen die twee tegelijk
           const imgs = primeImages(data.next.container);
           applyTrMap(data.next.container);
@@ -10822,7 +10872,9 @@ function initSite() {
   initBoldFullScreenNavigation();
   initSamePageLinks();
   repairHeaderLinks();
+  initAccessNames();
   initHeaderStates();
+  initScrolledState();
   initCursorSticker();
   initWordmarkHop();
   initStickerWind();
