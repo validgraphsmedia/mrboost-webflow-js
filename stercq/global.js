@@ -6601,6 +6601,7 @@ function createColorScene(section) {
     const q = phoneFall.q;
     const y = window.scrollY;
     hero.classList.toggle("is--vallen", q > 0);
+    const pageEnd = (hero.closest("main") || document.body).getBoundingClientRect().bottom + y;
     hero.querySelectorAll(":scope > .sticker-board__sticker").forEach((el, i) => {
       let f = phoneFallMap.get(el);
       if (!f) {
@@ -6609,7 +6610,7 @@ function createColorScene(section) {
         f = { d: Math.min(0.42, 0.02 + (i % 5) * 0.08 + rnd(0, 0.06)), vx: rnd(-90, 90), spin: rnd(70, 180) * (rnd(0, 1) > 0.5 ? 1 : -1), top: r.top + y, h: r.height, face: el.querySelector(".sticker-face") };
         phoneFallMap.set(el, f);
       }
-      const u = gsap.utils.clamp(0, 1, (q - f.d) / 0.5);
+      let u = gsap.utils.clamp(0, 1, (q - f.d) / 0.5);
       if (u <= 0) {
         el.style.translate = "";
         el.style.visibility = "";
@@ -6617,7 +6618,11 @@ function createColorScene(section) {
         return;
       }
       const drop = Math.max(0, vh() + 40 - (f.top - phoneFall.y0) + f.h);
-      el.style.translate = `${(f.vx * u).toFixed(1)}px ${(y - phoneFall.y0 + drop * u * u).toFixed(1)}px`;
+      const dy = y - phoneFall.y0 + drop * u * u;
+      // Uitgevallen, of voorbij de onderkant van de pagina: verbergen en terug op zijn plek. Ook een onzichtbare
+      // sticker telt mee voor de paginahoogte, anders kwam er een leeg stuk onder de footer
+      if (f.top + dy + f.h * 1.5 > pageEnd) u = 1;
+      el.style.translate = u >= 1 ? "" : `${(f.vx * u).toFixed(1)}px ${dy.toFixed(1)}px`;
       el.style.visibility = u >= 1 ? "hidden" : "";
       if (f.face) f.face.style.rotate = `${(f.spin * u).toFixed(1)}deg`;
     });
@@ -7608,11 +7613,34 @@ function revealEl(el, delay = 0) {
 
 // Wanneer iets in beeld komt: normaal van onder (scroll omlaag), op de Durfladder van boven (je klimt omhoog).
 // Omhoog: pas als de onderkant een stukje in beeld is, en maar één keer.
-function onReveal(trigger, fn, { down = "top 88%", up = "bottom 12%" } = {}) {
+function onReveal(trigger, fn, { down = "top 88%", up = "bottom 5%" } = {}) {
   if (isUpEl(trigger)) {
     return ScrollTrigger.create({ trigger, start: up, refreshPriority: -1, onLeaveBack: (self) => { self.kill(); fn(); } });
   }
   return ScrollTrigger.create({ trigger, start: down, once: true, refreshPriority: -1, onEnter: fn });
+}
+
+// Een kop of tekst in regels splitsen meet de hele pagina (tien tot honderd ms op een trage computer of in Safari).
+// Gebeurde dat pas bij het verschijnen, dan haperde het scrollen precies daar. Dus vooraf, één voor één zodra
+// de pagina stilstaat, wat het dichtst bij is eerst. Wie er eerder is, splitst hem alsnog op het moment zelf.
+function splitAhead(c) {
+  if (!window.SplitText) return;
+  const wait = (el) => !el._split && !el._revealFired && el.isConnected;
+  let list = [...c.querySelectorAll("[data-tr], [data-reveal-in]")].filter((el) => wait(el) && (el._splitAhead || /^(lines|chars|tag-title)$/.test(el._revealType || "")));
+  let lastY = window.scrollY;
+  const step = () => {
+    if (!c.isConnected || c._leaving) return;
+    if (Math.abs(window.scrollY - lastY) > 1) { lastY = window.scrollY; gsap.delayedCall(0.25, step); return; }
+    const mid = vh() / 2;
+    list = list.filter(wait);
+    if (!list.length) return;
+    const far = list.map((el) => Math.abs(el.getBoundingClientRect().top - mid));
+    const [el] = list.splice(far.indexOf(Math.min(...far)), 1);
+    if (el._revealType === "tag-title") splitTagTitle(el);
+    else ensureSplit([el]);
+    if (list.length) gsap.delayedCall(0.04, step);
+  };
+  if (list.length) gsap.delayedCall(0.3, step);
 }
 
 function initScrollReveals(c) {
@@ -7622,6 +7650,8 @@ function initScrollReveals(c) {
   caseStoryReveals(c);
   // De Durfladder: treden en bovenste hero op hun eigen moment (zie initDurf)
   c._durfSetup?.();
+  // Pas na deze opzet: dan staat vast wat er nog moet komen
+  gsap.delayedCall(0, () => splitAhead(c));
   const h = vh();
   const up = isUpPage(c);
   const candidates = new Set([...c.querySelectorAll("[data-tr], [data-reveal-in]")]);
@@ -7661,7 +7691,7 @@ function initScrollReveals(c) {
         if (order === "random") list = gsap.utils.shuffle(list.slice());
         list.forEach((el, i) => revealEl(el, i * each));
         rest.forEach((el) => revealEl(el, 0));
-      }, { down: "top 85%", up: "bottom 15%" });
+      }, { down: "top 85%", up: "bottom 8%" });
     });
   });
   const loose = els.filter((el) => !grouped.has(el));
@@ -8005,8 +8035,9 @@ function wordmarkOut(c, tl) {
 //
 // - De pagina begint onderaan en blijft daar tot je zelf scrolt (ook als er daarna nog iets laadt).
 // - De kop klimt: hij staat op een sport en springt naar de volgende, met een wiebel.
-// - Een trede komt pas als de kop er is: het nummer stempelt, de kop valt in, de tekst, de review of het
-//   beeld springt erop, en dan pas plakken de stickers.
+// - Alles op een trede komt zodra het zelf van boven in beeld komt (DURF_IN): eerst de tekst, dan de kop met het
+//   nummer dat stempelt, en dan plakken de stickers. Tot 24 dec wachtte een trede op de kop van Remi, maar dan
+//   was de tekst al uit beeld voor hij verscheen en keek je lang naar een leeg scherm.
 // - Muis, trackpad en toetsen werken andersom (DURF_FLIP): omlaag scrollen is klimmen, de pagina zakt.
 //   Touch niet: daar beweegt de pagina met je vinger mee, en omlaag trekken voelt al als klimmen.
 // - Wie op touch onderaan naar beneden veegt: Remi komt van onder in beeld, "Andersom!" (hooguit twee keer).
@@ -8014,6 +8045,9 @@ function wordmarkOut(c, tl) {
 // ==========================================================
 const DURF_NUDGE = "Andersom! Hier klimmen we omhoog";
 const DURF_TOP = "Je bent er!";
+
+// Zo ver is iets van boven in beeld (zijn onderkant) als het binnenkomt
+const DURF_IN = "bottom 6%";
 
 // Omlaag scrollen = klimmen (op de Durfladder). Zet op false voor de gewone richting.
 const DURF_FLIP = true;
@@ -8108,13 +8142,15 @@ function durfLines(el) {
 }
 // Verbergen zonder te splitsen (dat kost tijd per kop): pas splitsen als hij aan de beurt is
 function durfHide(el) {
+  el._splitAhead = true;
   gsap.set(el, { autoAlpha: 0 });
 }
+// Je klimt, dus een blok komt met zijn onderste regel in beeld: die valt ook als eerste in
 function durfIn(tl, els, at) {
   els.forEach((el, i) => tl.add(() => {
     const lines = durfLines(el);
     gsap.set(el, { autoAlpha: 1 });
-    if (lines) gsap.fromTo(lines, { yPercent: -140 }, { yPercent: 0, duration: REVEAL_DUR, ease: REVEAL_EASE, stagger: REVEAL_STAGGER });
+    if (lines) gsap.fromTo(lines, { yPercent: -140 }, { yPercent: 0, duration: REVEAL_DUR, ease: REVEAL_EASE, stagger: { each: 0.045, from: "end" } });
     else gsap.fromTo(el, { y: "1rem", autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: REVEAL_DUR, ease: REVEAL_EASE });
   }, at + i * 0.08));
 }
@@ -8451,6 +8487,16 @@ function dtPas({ voor, tekst, veld }) {
   while ((tekst.offsetHeight > ruimte || tekst.scrollWidth > tekst.clientWidth) && maat > 14) { maat -= 0.5; tekst.style.fontSize = `${maat}px`; }
 }
 
+// De uitslag scrolt in zijn eigen vak, met dezelfde soepele scroll als de pagina's
+function dtSoepel(aan) {
+  const s = dt;
+  if (s.lenis) { gsap.ticker.remove(s.lenisRaf); s.lenis.destroy(); s.lenis = null; }
+  if (!aan || !lenis) return;
+  s.lenis = new Lenis({ wrapper: s.uitslag, content: s.uitslag, lerp: lenis.options.lerp, smoothWheel: true, syncTouch: false });
+  s.lenisRaf = (time) => s.lenis?.raf(time * 1000);
+  gsap.ticker.add(s.lenisRaf);
+}
+
 // De naam van je trede op één regel (op de telefoon mag hij breken)
 function dtTitelPas() {
   const h = dt.uitslag.querySelector(".dt_titel");
@@ -8664,6 +8710,7 @@ function dtUitslag(oud) {
     s.el.classList.add("is--uitslag");
     u.scrollTop = 0;
     dtTitelPas();
+    dtSoepel(true);
   };
   const aan = (i) => treden.forEach((t, j) => { t.classList.toggle("is--aan", j === i); t.classList.toggle("is--gehad", j < i); });
   if (reducedMotion) { toon(); if (n) aan(n - 1); titel.focus({ preventScroll: true }); return; }
@@ -8723,6 +8770,7 @@ function dtReset() {
   s.tls.clear();
   s.drags.splice(0).forEach((d) => d.kill());
   s.io?.disconnect();
+  dtSoepel(false);
   gsap.killTweensOf([s.titel, s.sub, s.ring, s.sluit, ...s.treden]);
   s.uitslag.textContent = "";
   s.spel.textContent = "";
@@ -8741,34 +8789,36 @@ function dtReset() {
 function dtIntro(tl, at, krans) {
   const s = dt, midden = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
   let t = at;
-  gsap.set([s.titel, s.sub], { autoAlpha: 0 });
+  // Bijna onzichtbaar in plaats van weg: dan is de grote kop al getekend voor hij omhoog komt
+  gsap.set([s.titel, s.sub], { opacity: 0.001, y: 36, willChange: "transform, opacity" });
   gsap.set(s.plak, { scale: 0 });
   if (krans) {
-    gsap.set(s.treden, { autoAlpha: 0 });
+    // De treden liggen al op hun beginplek (het midden) klaar, zo goed als onzichtbaar: dan zijn ze getekend als de
+    // krans samenvalt. Eerst werd alles op dat ene moment gemeten en getekend, en daar haperde het (vooral Safari).
+    const plek = s.treden.map(dtMidden);
+    s.treden.forEach((k, i) => gsap.set(k, { x: midden.x - plek[i].x, y: midden.y - plek[i].y, opacity: 0.001, willChange: "transform, opacity" }));
     s.ringen = Array.from({ length: 10 }, () => {
       const e = dtMaak("div", "dt_ringkaart");
       e.append(dtRug(), dtMaak("div", "dt_rug is--achter"));
       s.ring.append(e);
       return e;
     });
+    const maat = s.ringen[0].offsetWidth / s.treden[0].offsetWidth;
+    gsap.set(s.treden, { scale: maat });
     s.krans = { straal: Math.min(window.innerWidth * 0.36, 560), draai: 0, dicht: 0 };
     dtKrans();
     gsap.set(s.ring, { autoAlpha: 1 });
     tl.fromTo(s.krans, { draai: -0.6 }, { draai: Math.PI * 2, duration: 2.1, ease: "power2.inOut", onUpdate: dtKrans }, at - 0.6);
     tl.to(s.krans, { straal: 0, dicht: 1, duration: 0.8, ease: "power3.inOut" }, at + 1.1);
     t = at + 1.88;
-    tl.call(() => {
-      const maat = s.ringen[0].offsetWidth / s.treden[0].offsetWidth;
-      s.treden.forEach((k, i) => {
-        const m = dtMidden(k);
-        gsap.fromTo(k, { x: midden.x - m.x, y: midden.y - m.y, scale: maat, autoAlpha: 1 }, { x: 0, y: 0, scale: 1, duration: 0.95, ease: "power3.inOut", delay: i * 0.035, clearProps: "transform" });
-      });
-      gsap.set(s.ring, { autoAlpha: 0 });
-      s.ring.textContent = "";
-    }, null, t);
+    tl.set(s.treden, { opacity: 1 }, t);
+    tl.set(s.ring, { autoAlpha: 0 }, t);
+    tl.to(s.treden, { x: 0, y: 0, scale: 1, duration: 0.95, ease: "power3.inOut", stagger: 0.035 }, t);
+    // Opruimen pas als alles stil ligt
+    tl.call(() => { s.ring.textContent = ""; gsap.set(s.treden, { clearProps: "transform,opacity,willChange" }); }, null, t + 1.2);
     t += 0.5;
   } else tl.fromTo(s.treden, { y: () => window.innerHeight * 0.6 }, { y: 0, duration: 1, ease: "power3.out", stagger: 0.06, clearProps: "transform" }, t + 0.05);
-  tl.fromTo([s.titel, s.sub], { y: 36, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.8, ease: "power3.out", stagger: 0.09 }, t);
+  tl.to([s.titel, s.sub], { y: 0, opacity: 1, duration: 0.8, ease: "power3.out", stagger: 0.09, clearProps: "willChange" }, t);
   // De stickers komen als laatste, na elkaar opgeplakt
   tl.fromTo(s.plak, { scale: 0, rotation: (i) => (i ? 30 : -30) }, { scale: 1, rotation: (i) => (i ? 7 : -8), duration: 0.55, ease: "back.out(1.8)", stagger: 0.13 }, t + 0.8);
   tl.call(() => { s.fase = "kiezen"; s.titel.focus({ preventScroll: true }); }, null, t + 1.1);
@@ -8786,8 +8836,11 @@ const DT_DICHT = "inset(0% 0% 100% 0%)", DT_OPEN = "inset(0% 0% 0% 0%)";
 function dtPagina(c) {
   if (!c) return null;
   const zones = [...c.querySelectorAll("[data-sticker-zone]")].map((z) => [z, z._stickerHold]), uit = pageOut(c);
+  const weg = (ja) => { c.style.visibility = ja ? "hidden" : ""; };
   return {
+    weg,
     terug() {
+      weg(false);
       uit.pause();
       return gsap.fromTo(uit, { time: uit.duration() }, {
         time: 0, duration: 0.7, ease: "power1.out",
@@ -8821,6 +8874,8 @@ function dtOpen(knop) {
   // 2. Het paars rolt van boven naar beneden, zoals het menu op de telefoon
   tl.fromTo(s.el, { clipPath: DT_DICHT }, { clipPath: DT_OPEN, duration: 0.7, ease: "power4.inOut" }, at);
   tl.set(s.el, { clipPath: "none" }, at + 0.71);
+  // Alles dicht: de pagina erachter hoeft niet meer getekend te worden
+  tl.call(() => s.pagina?.weg(true), null, at + 0.72);
   dtIntro(tl, at + 0.7, true);
 }
 
@@ -8844,6 +8899,7 @@ function dtClose(weg = false) {
   s.tls.forEach((t) => t.kill());
   const tl = gsap.timeline({ onComplete: done });
   tl.fromTo(s.el, { clipPath: DT_OPEN }, { clipPath: DT_DICHT, duration: 0.7, ease: "power4.inOut" }, 0);
+  s.pagina?.weg(false);
   if (s.pagina) tl.add(s.pagina.terug(), 0.5);
 }
 
@@ -8852,6 +8908,7 @@ function dtLift() {
   const s = dt;
   if (!s?.open) return;
   s.fase = "sluit";
+  s.pagina?.weg(false);
   if (reducedMotion) return dtClose(true);
   gsap.to(s.el, { y: -window.innerHeight * 1.05, duration: 0.85, ease: "osmo", onComplete: () => dtClose(true) });
 }
@@ -8874,6 +8931,38 @@ function dtInBericht(form) {
   if (u?.trede) veld.value = `Ik heb de durf-test gedaan en sta op trede ${u.trede}: ${u.naam}${/[?!]$/.test(u.naam) ? "" : "."} `;
 }
 
+// ==========================================================
+// BORDSPEL (Durfladder, #bordspel): drie kaarten uit het spel die je omdraait. Klik, tik, Enter of spatie:
+// het zijn gewone knoppen. In Webflow: .bord_kaart (button) > .bord_draai > .bord_kant.is--dicht en .is--open.
+// ==========================================================
+function initBordspel(c, cleanups) {
+  c.querySelectorAll(".bord_kaart").forEach((kaart) => {
+    const draai = kaart.querySelector(".bord_draai");
+    const dicht = kaart.querySelector(".bord_kant.is--dicht");
+    const open = kaart.querySelector(".bord_kant.is--open");
+    if (!draai || !dicht || !open) return;
+    let om = false;
+    const zet = () => {
+      kaart.setAttribute("aria-pressed", String(om));
+      dicht.setAttribute("aria-hidden", String(om));
+      open.setAttribute("aria-hidden", String(!om));
+    };
+    const onClick = () => {
+      om = !om;
+      zet();
+      gsap.to(draai, { rotationY: om ? 180 : 0, duration: reducedMotion ? 0 : 0.8, ease: "power3.inOut", overwrite: true });
+    };
+    gsap.set(draai, { rotationY: 0 });
+    zet();
+    kaart.addEventListener("click", onClick);
+    cleanups.push(() => {
+      kaart.removeEventListener("click", onClick);
+      gsap.killTweensOf(draai);
+      gsap.set(draai, { clearProps: "transform" });
+    });
+  });
+}
+
 function initDurf(c) {
   const durf = c?.querySelector?.("[data-durf]");
   if (!durf || durf._durf) return;
@@ -8882,6 +8971,7 @@ function initDurf(c) {
   const motion = !reducedMotion;
   initDurfFlip(c, cleanups);
   initDurfTest(c, cleanups);
+  initBordspel(c, cleanups);
   const rail = durf.querySelector("[data-durf-rail]");
   const kop = durf.querySelector("[data-durf-kop], [data-durf-rail] > img");
   const kopSrc = kop ? kop.currentSrc || kop.getAttribute("src") : null;
@@ -9130,12 +9220,10 @@ function initDurf(c) {
     nudgeEl?.remove();
   });
 
-  // ---- Treden en de bovenste hero: pas als de kop er is ----
+  // ---- Treden en de bovenste hero: zodra ze in beeld komen ----
   // Na het splitsen en de beginstanden (initScrollReveals roept dit aan): dan weten we wat er al binnen is.
   c._durfSetup = () => {
     c._durfSetup = null;
-    // Hoogte van het midden van de kop op het scherm, terwijl hij klimt
-    const headLine = () => (m ? Math.round(window.innerHeight - m.bottom - m.kh / 2) : Math.round(window.innerHeight * 0.55));
     const holdStickers = (root) => {
       let release = () => {};
       const wait = new Promise((resolve) => { release = resolve; });
@@ -9146,7 +9234,7 @@ function initDurf(c) {
     };
     const whenReached = (trigger, start, fn) => {
       const st = ScrollTrigger.create({ trigger, start, refreshPriority: -1, onLeaveBack: (self) => { self.kill(); fn(); } });
-      // Staat hij al op of onder de kop (kort scherm): meteen
+      // Staat hij al in beeld: meteen
       if (st.scroll() <= st.start) { st.kill(); fn(); return; }
       cleanups.push(() => st.kill());
     };
@@ -9169,25 +9257,24 @@ function initDurf(c) {
         return target;
       });
       const release = holdStickers(step);
-      // Het tekstblok (nummer, kop, tekst) gaat als geheel als zijn midden bij de kop is. Een review of beeld
-      // apart, op zijn eigen hoogte: op mobiel staat die eronder en kom je hem dus eerder tegen.
-      const block = (num || heads[0] || texts[0])?.closest("[data-durf-step] > *") || step;
-      whenReached(block, () => `center ${headLine()}px`, () => {
+      texts.filter(fresh).forEach((el) => whenReached(el, DURF_IN, () => durfIn(gsap.timeline(), [el], 0)));
+      const top = num?.parentElement || heads[0] || texts[0];
+      if (top) whenReached(top, DURF_IN, () => {
         const tl = gsap.timeline();
         // Het nummer stempelt erop: groot en schuin, hard neer, even platgedrukt
         if (fresh(num)) {
-          tl.fromTo(num, { autoAlpha: 0, scale: 1.9, rotation: -16 }, { autoAlpha: 1, scale: 1, rotation: 0, duration: 0.26, ease: "power3.in" }, 0)
+          tl.fromTo(num, { autoAlpha: 0, scale: 1.9, rotation: -16 }, { autoAlpha: 1, scale: 1, rotation: 0, duration: 0.26, ease: "power3.in" }, 0.1)
             .to(num, { keyframes: [
               { scaleX: 1.2, scaleY: 0.8, duration: 0.06, ease: "power2.out" },
               { scaleX: 1, scaleY: 1, duration: 0.5, ease: "elastic.out(1, 0.4)" },
-            ] }, 0.26);
+            ] }, 0.36);
         }
-        durfIn(tl, heads.filter(fresh), 0.2);
-        durfIn(tl, texts.filter(fresh), 0.36);
+        durfIn(tl, heads.filter(fresh), 0);
         // Pas als de kop staat, de stickers erop
-        tl.call(release, null, 0.75);
+        tl.call(release, null, 0.55);
       });
-      media.forEach((el) => whenReached(el, () => `center ${headLine()}px`, () => revealEl(el)));
+      else release();
+      media.forEach((el) => whenReached(el, DURF_IN, () => revealEl(el)));
     });
 
     if (topHero) {
@@ -9200,18 +9287,19 @@ function initDurf(c) {
       [heading, ...texts].forEach(durfHide);
       gsap.set(buttons, { scale: 0 });
       const release = holdStickers(topHero);
-      whenReached(heading, "center 40%", () => {
+      // Van onder naar boven, elk op zijn eigen moment: knoppen, tekst, kop
+      if (buttons.length) whenReached(buttons[0].parentElement, DURF_IN, () => gsap.to(buttons, { scale: 1, duration: 0.55, ease: "back.out(2.2)", stagger: 0.05 }));
+      texts.forEach((el) => whenReached(el, DURF_IN, () => durfIn(gsap.timeline(), [el], 0)));
+      whenReached(heading, DURF_IN, () => {
         const tl = gsap.timeline();
         durfIn(tl, [heading], 0);
-        // Confetti uit de kop als hij staat
-        tl.call(() => {
-          const r = heading.getBoundingClientRect();
-          if (r.bottom > 0 && r.top < window.innerHeight) contactConfetti(r.left + r.width / 2, r.top + r.height * 0.55);
-        }, null, 0.35);
-        durfIn(tl, texts, 0.25);
-        if (buttons.length) tl.to(buttons, { scale: 1, duration: 0.55, ease: "back.out(2.2)", stagger: 0.05 }, 0.45);
-        tl.call(release, null, 0.9);
+        tl.call(release, null, 0.6);
       });
+      // Confetti uit de kop als je er echt bent
+      whenReached(heading, "center 30%", () => gsap.delayedCall(0.2, () => {
+        const r = heading.getBoundingClientRect();
+        if (r.bottom > 0 && r.top < window.innerHeight) contactConfetti(r.left + r.width / 2, r.top + r.height * 0.55);
+      }));
     }
   };
   cleanups.push(() => { c._durfSetup = null; });
@@ -9601,6 +9689,7 @@ const TR_MAP = [
   // Footer: de tekst valt per regel, net als op de rest van de pagina; het zwarte vlak veegt erna weg
   ["footer.footer .text_main, footer.footer .text_small", "lines"],
   [".result", "media", "slap", "pop"],
+  [".bord_kaart", "media", "slap", "pop"],
   // Ballonnen schuiven rustig in, bij de wissel net als bij scrollen (Durfladder, case)
   [".review", "media", "float", "float"],
   // De boog boven de footer: de kaarten zelf, in willekeurige volgorde (zoals bij scrollen)

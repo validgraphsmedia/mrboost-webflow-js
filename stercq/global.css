@@ -3669,3 +3669,147 @@ button.dt_trede:focus-visible {
 form > div:empty:not([class]) {
   display: none;
 }
+
+/* ==========================================================
+   BORDSPEL (Durfladder): drie kaarten die je omdraait (global.js, initBordspel)
+   Zelfde opbouw als de kaarten in de durf-test: korte kop in Formula, de vraag in gewone tekst
+   ========================================================== */
+.bord_kaarten {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem;
+  width: 100%;
+  max-width: 62rem;
+  margin: 1rem auto;
+}
+
+.bord_kaart {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  padding: 0;
+  border: 0;
+  border-radius: 1.25rem;
+  background: none;
+  color: inherit;
+  font-family: "Helvetica Roman", Helvetica, Arial, sans-serif;
+  font-synthesis: none;
+  text-align: left;
+  perspective: 1600px;
+  cursor: var(--cursor-hand, pointer);
+}
+
+.bord_kaart:focus-visible {
+  outline: 3px solid var(--_colors---paars, #5800ff);
+  outline-offset: 4px;
+}
+
+.bord_draai {
+  position: absolute;
+  inset: 0;
+  display: block;
+  transform-style: preserve-3d;
+}
+
+.bord_kant {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 2rem;
+  border-radius: 1.25rem;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transition: translate 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.bord_kant.is--dicht {
+  background-color: var(--_colors---paars, #5800ff);
+  color: var(--_colors---creme, #eeeae1);
+}
+
+.bord_kaart:nth-child(2) .bord_kant.is--dicht {
+  background-color: var(--_colors---zwart, #111);
+}
+
+.bord_kaart:nth-child(3) .bord_kant.is--dicht {
+  background-color: var(--_colors---lila, #cb97ff);
+  color: var(--_colors---zwart, #111);
+}
+
+.bord_kant.is--open {
+  justify-content: flex-start;
+  gap: 1.5rem;
+  border: 1px solid var(--_colors---zwart, #111);
+  background-color: var(--_colors---creme, #eeeae1);
+  color: var(--_colors---zwart, #111);
+  transform: rotateY(180deg);
+}
+
+.bord_thema {
+  display: block;
+  font-family: var(--_typography---headings--font-family);
+  font-size: 2.25rem;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.bord_kant.is--open .bord_thema {
+  font-size: 1.75rem;
+}
+
+.bord_hint,
+.bord_vraag {
+  display: block;
+  font-size: 1.125rem;
+  line-height: 1.3;
+}
+
+.bord_vraag {
+  font-size: 1.375rem;
+  text-wrap: pretty;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bord_kaart:hover .bord_kant {
+    translate: 0 -0.5rem;
+  }
+}
+
+/* Tablet en telefoon: onder elkaar, liggende kaarten */
+@media screen and (max-width: 991px) {
+  .bord_kaarten {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    max-width: 30rem;
+  }
+
+  .bord_kaart {
+    aspect-ratio: 5 / 3;
+  }
+
+  .bord_kant {
+    padding: 1.5rem;
+  }
+
+  .bord_kant.is--open {
+    gap: 1rem;
+  }
+
+  .bord_thema {
+    font-size: 2rem;
+  }
+
+  .bord_vraag {
+    font-size: 1.1875rem;
+  }
+}
+
+/* Casekaart Dogbite op home: iets hoger uitsnijden, anders vielen de hoofden weg */
+[data-case-slug="dogbite"] .droping-stack-card__visual-img {
+  object-position: 50% 25%;
+}
