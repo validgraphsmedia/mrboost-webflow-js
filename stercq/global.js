@@ -1696,7 +1696,7 @@ function initBrandfilm(scope = document) {
     block.classList.add("bf-ready");
     block.setAttribute("role", "button");
     block.setAttribute("tabindex", "0");
-    if (!block.hasAttribute("aria-label")) block.setAttribute("aria-label", "Bekijk de brandfilm met geluid");
+    if (!block.hasAttribute("aria-label")) block.setAttribute("aria-label", block.matches(".brand_movie") ? `${SHOWREEL_LABEL} met geluid` : "Bekijk de film met geluid");
     block._bfDestroy = () => {
       block.removeEventListener("click", onClick);
       block.removeEventListener("keydown", onKey);
@@ -7655,6 +7655,8 @@ function initScrollReveals(c) {
   caseStoryReveals(c);
   // De Durfladder: treden en bovenste hero op hun eigen moment (zie initDurf)
   c._durfSetup?.();
+  // Dienstkaarten: uitgedeeld als een stapel
+  initKaartDeal(c);
   // Pas na deze opzet: dan staat vast wat er nog moet komen
   gsap.delayedCall(0, () => splitAhead(c));
   const h = vh();
@@ -9409,6 +9411,7 @@ function initPage(container, { stickers = true } = {}) {
   initStackAway(container);
   initBlokStappen(container || document);
   initCaseHover(container);
+  initKaartHover(container);
   markHoverCards(container);
   // Bij de eerste load staat de transitielijst er nog niet op: dan doet initFirstEnter dit
   if (container?._trApplied) initScrollReveals(container);
@@ -9502,6 +9505,133 @@ function destroyCaseHover(c) {
 function markHoverCards(c) {
   c?.querySelectorAll("a[href]").forEach((a) => {
     if (!a.matches(".button-052") && a.querySelector(".button-052")) a.setAttribute("data-hover", "");
+  });
+}
+
+// ==========================================================
+// DIENSTKAARTEN (.blok_kaarten) — ze gedragen zich als een stapel kaarten, in GSAP.
+// Binnenkomst: de stapel schuift van onder het beeld in en wordt uitgedeeld, 01 ligt bovenop en gaat als eerste.
+// Onder elkaar (telefoon): elke kaart schuift onder de vorige vandaan. Eén keer, zodra je er bent.
+// Hover (muis): je pakt de kaart op. Hij komt omhoog, kantelt mee met je cursor, het nummer springt op en de
+// andere kaarten schuiven een stukje opzij. De kaarten liggen in rust altijd recht (het zijn leeskaarten).
+// ==========================================================
+const KAART_WAAIER = [-3, 4, -6.5, 7]; // hoek van elke kaart zolang hij op de stapel ligt
+const KAART_TILT = 5; // graden meekantelen onder de cursor
+const KAART_OPZIJ = 9; // px die de andere kaarten opzij gaan
+const kaartenVan = (grid) => [...grid.querySelectorAll(":scope > .blok_kaart")];
+
+function initKaartDeal(c) {
+  const h = vh();
+  c.querySelectorAll(".blok_kaarten").forEach((grid) => {
+    const cards = kaartenVan(grid);
+    // Staan ze bij binnenkomst al in beeld, dan deed de paginawissel ze al
+    if (grid._deal || cards.length < 2 || cards.some((el) => el._entered || inView(el, h))) return;
+    grid._deal = true;
+    grid.setAttribute("data-reveal-skip", "");
+    const n = cards.length;
+    const hoek = (i) => KAART_WAAIER[i % KAART_WAAIER.length];
+    // De stickers pas als alle kaarten liggen, anders plakken ze op een plek waar straks tekst staat
+    const zone = grid.closest("[data-sticker-zone]");
+    let los = () => {};
+    if (zone && !zone._stickerWait) zone._stickerWait = new Promise((resolve) => { los = resolve; });
+    const klaar = (list) => {
+      gsap.set(list, { clearProps: "transform,zIndex,opacity,visibility" });
+      list.forEach((el) => { el._ligt = true; });
+      if (cards.every((el) => el._ligt)) los();
+    };
+    gsap.set(cards, { autoAlpha: 0 });
+    // Alleen z-index: in een grid werkt die zonder position (en met position gaan de left en top van .is--1 meedoen)
+    cards.forEach((el, i) => gsap.set(el, { zIndex: n - i }));
+
+    if (cards[1].offsetTop < cards[0].offsetTop + cards[0].offsetHeight / 2) {
+      ScrollTrigger.create({ trigger: grid, start: "top 80%", once: true, refreshPriority: -1, onEnter: () => {
+        // De stapel ligt midden op de eerste rij
+        const mx = grid.clientWidth / 2;
+        const my = cards[0].offsetTop + cards[0].offsetHeight / 2;
+        const links = grid.offsetParent === cards[0].offsetParent ? grid.offsetLeft : 0;
+        const x = (i) => links + mx - (cards[i].offsetLeft + cards[i].offsetWidth / 2);
+        const y = (i) => my - (cards[i].offsetTop + cards[i].offsetHeight / 2);
+        const tl = gsap.timeline({ onComplete: () => klaar(cards) });
+        tl.fromTo(cards, { x, y: (i) => y(i) + vh() * 0.45, rotation: (i) => hoek(i) * 2.4, autoAlpha: 1 },
+          { y, rotation: hoek, duration: 0.6, ease: "power3.out", stagger: { each: 0.045, from: "end" } }, 0);
+        // Delen: elke kaart gaat met een boogje naar zijn plek en komt recht te liggen
+        cards.forEach((el, i) => {
+          const at = 0.58 + i * 0.1;
+          tl.to(el, { x: 0, duration: 0.75, ease: "power3.inOut" }, at)
+            .to(el, { y: 0, duration: 0.75, ease: "power2.inOut" }, at)
+            .to(el, { rotation: 0, duration: 0.85, ease: "power3.inOut" }, at);
+        });
+      } });
+      return;
+    }
+    cards.forEach((el, i) => ScrollTrigger.create({ trigger: el, start: "top 88%", once: true, refreshPriority: -1, onEnter: () => {
+      const van = i ? -(el.offsetTop - cards[i - 1].offsetTop) * 0.55 : 90;
+      gsap.fromTo(el, { y: van, rotation: hoek(i) * 0.9, autoAlpha: 1 }, { y: 0, rotation: 0, duration: 0.85, ease: "power3.out", onComplete: () => klaar([el]) });
+    } }));
+  });
+}
+
+function initKaartHover(c) {
+  if (reducedMotion || !hoverMQ.matches || !c) return;
+  c.querySelectorAll(".blok_kaarten").forEach((grid) => {
+    if (grid._kaartHover) return;
+    const cards = kaartenVan(grid);
+    let actief = null;
+    let r = null;
+    let tilt = null;
+    let terug = null;
+    const vrij = () => !grid._deal || cards.every((el) => el._ligt);
+    const rust = () => {
+      if (!actief) return;
+      const nr = actief.querySelector(".blok_kaart_kop > h3");
+      tilt?.x.tween.kill();
+      tilt?.y.tween.kill();
+      terug = gsap.to(cards, { x: 0, y: 0, scale: 1, rotation: 0, rotationX: 0, rotationY: 0, duration: 0.7, ease: "power3.out", overwrite: "auto",
+        onComplete: () => gsap.set(cards, { clearProps: "transform,zIndex" }) });
+      if (nr) gsap.to(nr, { y: 0, rotation: 0, scale: 1, duration: 0.5, ease: "power3.out", overwrite: "auto" });
+      actief = r = tilt = null;
+    };
+    const pak = (el) => {
+      rust();
+      // Meteen door naar de volgende kaart: het terugleggen niet afmaken
+      terug?.kill();
+      actief = el;
+      r = { l: el.offsetLeft, t: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+      gsap.set(cards, { zIndex: (i) => (cards[i] === el ? 2 : 1), transformPerspective: 1100 });
+      gsap.to(el, { x: 0, y: -10, scale: 1.025, rotation: 0, duration: 0.5, ease: "back.out(1.7)", overwrite: "auto" });
+      cards.forEach((k) => {
+        if (k === el) return;
+        const dx = k.offsetLeft + k.offsetWidth / 2 - (r.l + r.w / 2), dy = k.offsetTop + k.offsetHeight / 2 - (r.t + r.h / 2);
+        const d = Math.hypot(dx, dy) || 1;
+        gsap.to(k, { x: (dx / d) * KAART_OPZIJ, y: (dy / d) * KAART_OPZIJ, rotation: Math.sign(dx) * 0.6, scale: 1, rotationX: 0, rotationY: 0, duration: 0.6, ease: "power3.out", overwrite: "auto" });
+      });
+      const nr = el.querySelector(".blok_kaart_kop > h3");
+      if (nr) gsap.fromTo(nr, { y: 0, rotation: 0, scale: 1 }, { keyframes: [
+        { y: -9, rotation: -7, scale: 1.08, transformOrigin: "0% 100%", duration: 0.16, ease: "power2.out" },
+        { y: 0, rotation: 0, scale: 1, duration: 0.55, ease: "bounce.out" },
+      ], overwrite: "auto" });
+      const q = { duration: 0.5, ease: "power3.out" };
+      tilt = { x: gsap.quickTo(el, "rotationX", q), y: gsap.quickTo(el, "rotationY", q) };
+    };
+    const move = (e) => {
+      if (e.pointerType !== "mouse" || c._leaving || !vrij()) return;
+      const el = e.target.closest(".blok_kaart");
+      if (!el) { rust(); return; }
+      if (el !== actief) pak(el);
+      const b = grid.getBoundingClientRect();
+      const o = grid.offsetParent === el.offsetParent ? { l: grid.offsetLeft, t: grid.offsetTop } : { l: 0, t: 0 };
+      const px = gsap.utils.clamp(0, 1, (e.clientX - (b.left + r.l - o.l)) / r.w), py = gsap.utils.clamp(0, 1, (e.clientY - (b.top + r.t - o.t)) / r.h);
+      tilt.x((0.5 - py) * 2 * KAART_TILT * 0.7);
+      tilt.y((px - 0.5) * 2 * KAART_TILT);
+    };
+    grid.addEventListener("pointermove", move, { passive: true });
+    grid.addEventListener("pointerleave", rust);
+    grid._kaartHover = () => {
+      grid.removeEventListener("pointermove", move);
+      grid.removeEventListener("pointerleave", rust);
+      gsap.killTweensOf(cards, "x,y,scale,rotationX,rotationY");
+      grid._kaartHover = null;
+    };
   });
 }
 
@@ -9619,6 +9749,7 @@ function destroyPageSteps(container, { triggers = true } = {}) {
     () => destroyPassShrink(container),
     () => destroyStackAway(container),
     () => destroyCaseHover(container),
+    () => container.querySelectorAll(".blok_kaarten").forEach((grid) => grid._kaartHover?.()),
   ];
 }
 
@@ -9753,7 +9884,26 @@ function keepOneLine(c) {
   });
 }
 
+// Het filmblok op home: rechtsonder plakt de ronde sticker "Bekijk showreel" (zelfde als "Bekijk case"), zodat je ziet
+// dat je hem kunt openen, ook op een telefoon. Met de muis erboven neemt de cursor-sticker het over (zie global.css).
+// Andere tekst: data-cursor-sticker="..." op het blok in Webflow.
+const SHOWREEL_LABEL = "Bekijk showreel";
+function markShowreel(c) {
+  c.querySelectorAll(".brand_movie[data-brandfilm]").forEach((block) => {
+    if (block.querySelector(".brand_movie_sticker") || !Object.keys(bfFilms(block)).length) return;
+    const label = block.getAttribute("data-cursor-sticker") || SHOWREEL_LABEL;
+    block.setAttribute("data-cursor-sticker", label);
+    const mark = document.createElement("div");
+    mark.className = "brand_movie_sticker is--showreel";
+    mark.setAttribute("aria-hidden", "true");
+    mark.innerHTML = '<div class="showreel_sticker"><span class="cursor-sticker__text"></span></div>';
+    mark.querySelector("span").textContent = label;
+    block.appendChild(mark);
+  });
+}
+
 function applyTrMap(c) {
+  markShowreel(c);
   keepOneLine(c);
   labelLastWord(c);
   tidyCase(c);

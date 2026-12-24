@@ -1564,6 +1564,57 @@ html.w-mod-js:not(.wf-design-mode) [data-success-sticker] {
   will-change: transform;
 }
 
+/* Dezelfde sticker, vastgeplakt op het filmblok op home (markShowreel in global.js) */
+.brand_movie {
+  position: relative;
+  /* Het paars van het blok kwam in Safari als haarlijntje onder de video uit */
+  background-color: transparent;
+}
+
+.brand_movie_sticker.is--showreel {
+  position: absolute;
+  right: clamp(0.9rem, 2vw, 2rem);
+  bottom: clamp(0.9rem, 2vw, 2rem);
+  z-index: 3;
+  rotate: -10deg;
+  pointer-events: none;
+}
+
+.showreel_sticker {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 7.25rem;
+  height: 7.25rem;
+  border-radius: 50%;
+  background-color: var(--_colors---paars, #5800ff);
+  color: var(--_colors---creme, #eeeae1);
+  box-shadow: 0 0 0 0.2rem var(--_colors---creme, #eeeae1), 0 1rem 1.8rem -0.8rem rgba(17, 17, 17, 0.45);
+  font-family: var(--_typography---headings--font-family, Formula, Impact, sans-serif);
+  font-size: 1.45rem;
+  line-height: 0.88;
+  text-align: center;
+  text-transform: uppercase;
+  transition: scale 0.45s cubic-bezier(.34, 1.56, .64, 1) 0.1s;
+}
+
+@media screen and (max-width: 767px) {
+  .showreel_sticker {
+    width: 4.6rem;
+    height: 4.6rem;
+    font-size: 0.92rem;
+  }
+}
+
+/* Met de muis erboven hangt hij aan de cursor */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .brand_movie:hover .showreel_sticker {
+    scale: 0;
+    transition: scale 0.2s cubic-bezier(.7, 0, .3, 1);
+  }
+}
+
+.showreel_sticker::before,
 .cursor-sticker::before {
   content: "";
   position: absolute;
@@ -1571,6 +1622,12 @@ html.w-mod-js:not(.wf-design-mode) [data-success-sticker] {
   border: 1.5px dashed currentColor;
   border-radius: 50%;
   opacity: 0.75;
+}
+
+@media screen and (max-width: 767px) {
+  .showreel_sticker::before {
+    inset: 0.3rem;
+  }
 }
 
 .cursor-sticker__text {
