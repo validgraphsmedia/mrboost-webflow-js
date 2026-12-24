@@ -1473,15 +1473,16 @@ async function bfLayout(s) {
   if (!sources.length || !cells.length) return [];
   await loadStickerRatios(sources);
   // Elk vak een andere sticker; de ogen één keer, op een willekeurige plek
-  const others = gsap.utils.shuffle(sources.filter((x) => !x.eyes));
+  const others = gsap.utils.shuffle(sources.filter((x, i) => !x.eyes && sources.findIndex((y) => stickerName(y.src) === stickerName(x.src)) === i));
   const eyes = sources.find((x) => x.eyes);
   const order = gsap.utils.shuffle(cells.slice());
   // Stickergrootte schaalt mee met het vak
   const base = small ? [size * 0.66, size * 0.84] : [size * 0.48, size * 0.64];
+  // Meer vakken dan stickers: die blijven leeg, liever wat lucht dan twee keer dezelfde naast elkaar
   return order.map((cell, i) => {
-    const source = eyes && i === 0 ? eyes : others[(i - (eyes ? 1 : 0)) % others.length] || eyes;
-    return bfFit(source, cell, base);
-  });
+    const source = eyes && i === 0 ? eyes : others[i - (eyes ? 1 : 0)];
+    return source && bfFit(source, cell, base);
+  }).filter(Boolean);
 }
 
 async function bfMakeSticker(s, p) {
@@ -4115,6 +4116,9 @@ function getStickerSources() {
   return sources;
 }
 
+// De naam van het plaatje zonder id van Webflow: twee keer geüpload is nog steeds dezelfde sticker
+const stickerName = (src) => decodeURIComponent(src).split("/").pop().replace(/^[0-9a-f]{24}_/, "").replace(/-p-\d+(?=\.)/, "").toLowerCase();
+
 // Draaiing + schaal van een element: transform (Webflow) én de losse rotate-property
 function getElementRotation(el) {
   const style = getComputedStyle(el);
@@ -5937,25 +5941,6 @@ function initStickerZone(zone, Matter) {
     start();
   }
 
-  // Hard scrollen = tegen de tafel stoten: wat stilligt springt even op
-  let lastHop = 0;
-  function onScrollJolt() {
-    if (!running || reducedMotion || zone._stickerHold || !lenis) return;
-    const v = Math.abs(lenis.velocity);
-    if (v < 30) return;
-    const now = performance.now();
-    if (now - lastHop < 450) return;
-    lastHop = now;
-    const power = Math.min(1, (v - 24) / 50);
-    stickers.forEach((s) => {
-      if (held?.s === s) return;
-      Matter.Sleeping.set(s.body, false);
-      Body.setVelocity(s.body, { x: s.body.velocity.x + rnd(-1.6, 1.6) * power, y: s.body.velocity.y - (2.5 + rnd(2, 5.5) * power) });
-      Body.setAngularVelocity(s.body, s.body.angularVelocity + rnd(-0.08, 0.08) * power);
-    });
-  }
-  lenis?.on("scroll", onScrollJolt);
-
   const swatEnabled = zone.getAttribute("data-sticker-swat") !== "false";
   let lastPointer = null;
 
@@ -6123,7 +6108,6 @@ function initStickerZone(zone, Matter) {
     zone.removeEventListener("touchmove", onTouchMove);
     zone.removeEventListener("contextmenu", onContextMenu);
     cancelPress();
-    lenis?.off("scroll", onScrollJolt);
     zone.classList.remove("is-over-sticker", "is-holding-sticker");
     held = null;
     stickers.forEach((s) => { s.eyes?.destroy(); s.el.remove(); });
@@ -7114,8 +7098,8 @@ function createStatePin(wrap) {
 // Desktop (vanaf 992px): komt de strook bovenaan, dan staat hij vast en schuift hij met de scroll naar rechts,
 // 1px scroll is 1px opzij (Lenis vlakt af), tot en met de footer in het laatste paneel. Zijwaarts vegen op
 // een trackpad werkt ook.
-// Aan de scroll: de strook, parallax van kaarten en stickers (data-speed, standaard kaarten 0.92 en
-// stickers 1.12), de voortgangslijn onder elke stap.
+// Aan de scroll: de strook, parallax van kaarten (data-speed, standaard 0.92; stickers zitten vast aan de
+// strook en bewegen niet uit zichzelf mee), de voortgangslijn onder elke stap.
 // Momenten (eigen tempo, één keer): koppen en tekst per regel, knoppen poppen, stickers en kaarten worden
 // erop geplakt, de cijfers tellen op. Getriggerd op de plek in de strook (containerAnimation). Wat bij het
 // begin al in het eerste scherm staat, komt binnen terwijl de strook omhoog schuift; de kaarten van het
@@ -7126,7 +7110,7 @@ function createStatePin(wrap) {
 // ==========================================================
 
 const CASE_MQ = window.matchMedia("(min-width: 992px)");
-const CASE_SPEED = { card: 0.92, sticker: 1.12 };
+const CASE_SPEED = { card: 0.92, sticker: 1 };
 // "ata-case-go": zo staat hij nu in Webflow (tikfout), dan werkt hij ook
 const CASE_GO = "[data-case-go], [ata-case-go], .case_text .button-052";
 // Wat bij het begin links van 90% van de breedte staat, hoort bij het eerste scherm
@@ -7196,6 +7180,13 @@ function tidyCase(scope = document) {
   // Cijfers
   root.querySelectorAll(".case_stats > .result").forEach((card) => {
     if (caseEmpty(card.querySelector("h1, h2, h3, h4"))) card.remove();
+  });
+  // Eén of twee cijfers krijgen hun eigen opstelling (global.css, [data-cijfers]): groter, zonder gat van de derde.
+  // De kaart met rand gaat voorop, net als bij drie.
+  root.querySelectorAll(".case_stats").forEach((stats) => {
+    const cards = [...stats.querySelectorAll(":scope > .result")].sort((a, b) => b.matches(".white") - a.matches(".white"));
+    stats.setAttribute("data-cijfers", cards.length);
+    cards.forEach((card, i) => card.setAttribute("data-cijfer", i + 1));
   });
   root.querySelectorAll(".case_panel.is--cijfers").forEach((panel) => { if (!panel.querySelector(".result")) panel.remove(); });
   // Stappen
@@ -8809,11 +8800,14 @@ function dtIntro(tl, at, krans) {
     dtKrans();
     gsap.set(s.ring, { autoAlpha: 1 });
     tl.fromTo(s.krans, { draai: -0.6 }, { draai: Math.PI * 2, duration: 2.1, ease: "power2.inOut", onUpdate: dtKrans }, at - 0.6);
-    tl.to(s.krans, { straal: 0, dicht: 1, duration: 0.8, ease: "power3.inOut" }, at + 1.1);
-    t = at + 1.88;
+    // Ook het samenvallen tekent zelf elke frame: het draaien is eerder klaar, en dan bleef de krans halverwege staan.
+    // Het delen begint terwijl de laatste kaarten nog dichtschuiven, zodat er geen moment stilstand tussen zit.
+    tl.to(s.krans, { straal: 0, dicht: 1, duration: 0.85, ease: "power2.inOut", onUpdate: dtKrans }, at + 0.95);
+    // Op een telefoon is de krans kleiner: daar ligt hij eerder zo goed als dicht
+    t = at + (dtSmall() ? 1.51 : 1.61);
     tl.set(s.treden, { opacity: 1 }, t);
-    tl.set(s.ring, { autoAlpha: 0 }, t);
-    tl.to(s.treden, { x: 0, y: 0, scale: 1, duration: 0.95, ease: "power3.inOut", stagger: 0.035 }, t);
+    tl.set(s.ring, { autoAlpha: 0 }, at + 1.8);
+    tl.to(s.treden, { x: 0, y: 0, scale: 1, duration: 0.95, ease: "power2.inOut", stagger: 0.035 }, t);
     // Opruimen pas als alles stil ligt
     tl.call(() => { s.ring.textContent = ""; gsap.set(s.treden, { clearProps: "transform,opacity,willChange" }); }, null, t + 1.2);
     t += 0.5;
@@ -10029,47 +10023,6 @@ function moveIndicator(url, instant) {
   gsap.to(indicator, { keyframes: [{ y: -7, duration: 0.3, ease: "power2.out" }, { y: 0, duration: 0.3, ease: "power2.in" }] });
 }
 
-// WIND VAN DE SCROLL — geplakte stickers kantelen licht mee met je scrollsnelheid en veren terug als je stopt,
-// alsof het papier is. Eén veer voor de hele pagina, elke sticker met zijn eigen gevoeligheid. Alleen de losse
-// rotate-property per sticker (stapelt op GSAP's transform; een hover-wiebel gaat er even overheen). Niet op de
-// vallende stickers (die liggen op de letters) en niet tijdens het slepen. Met "minder beweging": uit.
-const WIND_SEL = '[data-barba="container"] [data-tr="sticker"], [data-barba="container"] .sticker-board__sticker';
-const WIND_MAX = 5;      // graden (met de eigen gevoeligheid en het naschommelen ±6°)
-const WIND_GAIN = 0.22;  // graden per px/frame scrollsnelheid
-let windOn = false;
-function initStickerWind() {
-  if (reducedMotion || windOn) return;
-  windOn = true;
-  let x = 0, v = 0, lastY = window.scrollY, asleep = true, list = [];
-  const wake = () => {
-    list = [...document.querySelectorAll(WIND_SEL)].filter((el) => !el.closest("[data-preloader], .is--states"));
-    list.forEach((el) => { if (el._windK == null) el._windK = 0.55 + Math.random() * 0.6; });
-    asleep = false;
-  };
-  gsap.ticker.add((time, dt) => {
-    const y = window.scrollY;
-    const frames = Math.max(0.5, Math.min(3, dt / 16.67));
-    const vel = (y - lastY) / frames;
-    lastY = y;
-    // Tijdens een paginawissel geen nieuwe wind (de stickers poppen dan weg)
-    const target = document.documentElement.classList.contains("is-transitioning") ? 0 : gsap.utils.clamp(-WIND_MAX, WIND_MAX, vel * WIND_GAIN);
-    if (asleep) {
-      if (Math.abs(target) < 0.05) return;
-      wake();
-    }
-    // Veer: kantelt mee, veert terug met een klein naschommeltje
-    v += (target - x) * 0.09 * frames;
-    v *= Math.pow(0.8, frames);
-    x += v * frames;
-    const still = Math.abs(target) < 0.05 && Math.abs(x) < 0.03 && Math.abs(v) < 0.03;
-    list.forEach((el) => {
-      if (!el.isConnected || el.classList.contains("is-dragging")) return;
-      el.style.rotate = still ? "" : `${(x * el._windK).toFixed(2)}deg`;
-    });
-    if (still) { x = 0; v = 0; asleep = true; }
-  });
-}
-
 // CASE-STICKERS — een stickerplek op een case waarvan het CMS-veld leeg is, krijgt een sticker uit de
 // stickerbibliotheek ([data-sticker-library]). Per case altijd dezelfde keuze (gezaaid op het adres, dus niet bij
 // elk bezoek anders), geen dubbele op één pagina en geen ogen (die tekent de code zelf). Wat in het CMS staat gaat
@@ -10211,7 +10164,22 @@ function initRollLinks(c) {
 // Anders zette afterLeave de oude pagina op display: none terwijl die nog halverwege was.
 function leaveTimeline(old) {
   const scenes = [freezeDarkScenes(old), freezeColorScenes(old), freezeStatePins(old), freezeCaseStories(old)].flat().filter(Boolean);
+  if (caseMorph) return calmOut(old, scenes);
   return pageOut(old, scenes);
+}
+
+// Naar de volgende case: alleen de kaart beweegt. De rest blijft staan en vervaagt rustig (het kleine kaartje), of
+// verdwijnt gewoon achter het groeiende vlak (de grote kaart). Eerst viel en sprong dan alles tegelijk van de pagina.
+const CALM_OUT = 0.4;
+function calmOut(c, scenes) {
+  scenes.forEach((t) => t.kill?.());
+  c._leaving = true;
+  c.querySelectorAll("[data-sticker-zone]").forEach((z) => { z._stickerHold = true; });
+  const tl = gsap.timeline();
+  tl.call(() => setHeaderTheme("light"), null, 0);
+  if (caseMorph.cover) tl.to({}, { duration: 0.15 });
+  else tl.to(c, { opacity: 0, duration: CALM_OUT, ease: "power1.inOut" }, 0);
+  return tl;
 }
 
 function pageOut(c, scenes = []) {
@@ -11441,7 +11409,6 @@ function initSite() {
   initScrolledState();
   initCursorSticker();
   initWordmarkHop();
-  initStickerWind();
   initCookieBanner();
   updateCurrentNav();
   moveIndicator(window.location.href, true);

@@ -3813,3 +3813,104 @@ form > div:empty:not([class]) {
 [data-case-slug="dogbite"] .droping-stack-card__visual-img {
   object-position: 50% 25%;
 }
+
+/* ==========================================================
+   CIJFERS OP DE CASE: één of twee ingevuld in het CMS. global.js (tidyCase) telt ze; met drie blijft de
+   collage zoals hij was. Twee: schuin onder elkaar, groter. Eén: één grote kaart.
+   ========================================================== */
+.case_stats[data-cijfers="2"] > .result[data-cijfer="1"] {
+  left: 6vh;
+  top: 0;
+  width: 39vh;
+  height: 26vh;
+  transform: rotate(-6deg);
+}
+
+.case_stats[data-cijfers="2"] > .result[data-cijfer="2"] {
+  left: 20vh;
+  top: 27vh;
+  width: 32vh;
+  height: 25vh;
+  transform: rotate(4deg);
+}
+
+.case_stats[data-cijfers="1"] > .result {
+  left: 4vh;
+  top: 8vh;
+  width: 47vh;
+  height: 36vh;
+  transform: rotate(-5deg);
+}
+
+.case_stats[data-cijfers="2"] > .result[data-cijfer] :is(h3, h4) {
+  font-size: 11.5vh;
+}
+
+.case_stats[data-cijfers="1"] > .result[data-cijfer] :is(h3, h4) {
+  font-size: 18vh;
+}
+
+.case_stats:is([data-cijfers="1"], [data-cijfers="2"]) > .result h5 {
+  font-size: 2.6vh;
+}
+
+@media screen and (max-width: 991px) {
+  .case_stats[data-cijfers="2"] > .result[data-cijfer="1"] {
+    left: 14%;
+    top: 0.7rem;
+    width: 82%;
+    height: 10rem;
+  }
+
+  .case_stats[data-cijfers="2"] > .result[data-cijfer="2"] {
+    left: 4%;
+    top: 11.6rem;
+    width: 74%;
+    height: 9.5rem;
+  }
+
+  .case_stats[data-cijfers="1"] {
+    height: 15rem;
+    min-height: 0;
+  }
+
+  .case_stats[data-cijfers="1"] > .result {
+    left: 8%;
+    top: 1.25rem;
+    width: 86%;
+    height: 12.5rem;
+  }
+
+  .case_stats:is([data-cijfers="1"], [data-cijfers="2"]) > .result[data-cijfer] :is(h3, h4) {
+    font-size: var(--_typography---font-size--h1);
+    line-height: var(--_typography---line-height--h1);
+  }
+
+  .case_stats:is([data-cijfers="1"], [data-cijfers="2"]) > .result h5 {
+    font-size: 1rem;
+  }
+}
+
+/* ==========================================================
+   DURFLADDER: gelijke ruimte tussen footer, "Zin om hogerop te komen?", bordspel en "En? Waar sta je?".
+   Was 160, 320 en 352 px onder elkaar. De hero heeft bovenin al ruimte voor de menubalk (12rem).
+   ========================================================== */
+.regular_section:has(+ #bordspel),
+#bordspel {
+  --lucht: clamp(8.5rem, 14.4vw, 13rem);
+}
+
+.regular_section:has(+ #bordspel) {
+  margin-top: var(--lucht);
+  margin-bottom: calc(var(--lucht) / 2);
+}
+
+#bordspel {
+  margin-top: calc(var(--lucht) / 2);
+  margin-bottom: max(0px, calc(var(--lucht) - 12rem));
+}
+
+/* De kop op twee regels in plaats van drie, even breed als de rest van het blok */
+.regular_section:has(+ #bordspel) .text_wrap_max30:has(> h2) {
+  max-width: 46rem;
+}
