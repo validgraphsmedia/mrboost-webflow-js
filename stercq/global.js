@@ -211,7 +211,14 @@ function startCaseCover(link) {
 }
 
 // Wacht de leave hierop (het vlak moet het scherm dicht hebben voor de oude pagina verdwijnt)
-const caseCoverClosed = () => (caseMorph?.cover && caseMorph.tl.isActive() ? caseMorph.tl.then(() => {}) : null);
+// Niet met isActive(): die is nog onwaar zolang de beweging niet begonnen is, en dan sprong de kaart ineens op vol scherm.
+// Het laatste stukje van de groei is op een paar pixels na stil: daar niet op wachten, anders blijft het scherm lang paars.
+const COVER_SHUT = 0.86;
+const caseCoverClosed = () => {
+  const tl = caseMorph?.cover ? caseMorph.tl : null;
+  const at = tl ? tl.duration() * COVER_SHUT : 0;
+  return tl && tl.time() < at ? new Promise((resolve) => tl.call(resolve, null, at)) : null;
+};
 
 // Beginstand van de nieuwe pagina: de echte grote kaart wacht onzichtbaar tot de kopie erop landt
 function prepareCaseMorph(c) {
@@ -230,7 +237,7 @@ function landCaseMorph() {
   if (!m) return;
   if (m.cover) {
     m.tl.progress(1);
-    gsap.fromTo(m.clone, { clipPath: "inset(0% 0% 0% 0%)" }, { clipPath: "inset(0% 0% 100% 0%)", duration: COVER_OPEN, ease: "expo.inOut", onComplete: () => m.clone.remove() });
+    gsap.fromTo(m.clone, { clipPath: "inset(0% 0% 0% 0%)" }, { clipPath: "inset(0% 0% 100% 0%)", duration: COVER_OPEN, ease: "power3.inOut", onComplete: () => m.clone.remove() });
     return;
   }
   const t = m.target;
@@ -1360,7 +1367,7 @@ async function bfStamp(dy, x, y) {
   s.stickers.push(st);
   gsap.set(st.wrap, { x: p.x, y: p.y, rotation: p.rot });
   gsap.fromTo(st.face, { scale: 1.9, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.5, ease: "back.out(2.6)", delay: 0.08 });
-  if (!s.busy) s.drags.push(...Draggable.create(st.wrap, {
+  if (!s.busy && window.Draggable) s.drags.push(...Draggable.create(st.wrap, {
     type: "x,y", bounds: s.el, zIndexBoost: false,
     onPress() { gsap.to(this.target.firstElementChild, { scale: 1.08, duration: 0.2, overwrite: "auto" }); },
     onRelease() { gsap.to(this.target.firstElementChild, { scale: 1, duration: 0.4, ease: "back.out(2.5)", overwrite: "auto" }); },
@@ -1541,6 +1548,7 @@ async function bfOpen(block, event) {
   s.time.textContent = "0:00";
   s.setMute();
 
+  loadDraggable().catch(() => {});
   hideCursorSticker();
   lockScroll();
   block.querySelector("video")?.pause();
@@ -1574,8 +1582,8 @@ async function bfOpen(block, event) {
     const b = el.getBoundingClientRect();
     tl.add(bfPull(el, { x: at.x - (b.left + b.width / 2), y: at.y - (b.top + b.height / 2), s: 0.2 }, 0.45, "power3.in"), R(0, 0.08));
   });
-  block.style.transformOrigin = `${at.x - r.left}px ${at.y - r.top}px`;
-  tl.add(bfPull(block, { s: 0.9 }, 0.45, "power3.in"), 0);
+  // Krimpen naar de klik toe met een verschuiving, niet met een ander draaipunt: een schuine kaart versprong daardoor
+  tl.add(bfPull(block, { x: (at.x - (r.left + r.width / 2)) * 0.1, y: (at.y - (r.top + r.height / 2)) * 0.1, s: 0.9 }, 0.45, "power3.in"), 0);
   // 2. Kleur: paars vanuit dat punt
   tl.fromTo(s.bg, { clipPath: `circle(0px at ${at.x}px ${at.y}px)` }, { clipPath: `circle(${reach}px at ${at.x}px ${at.y}px)`, duration: 0.55, ease: "power3.inOut" }, 0.25);
   // 3. Knal: de stickers schieten vanuit de klik naar hun plek
@@ -1594,11 +1602,15 @@ function bfMaybeReady() {
   if (!s.open || !s.intro || !s.shown || !s.busy) return;
   s.busy = false;
   s.tl = null;
-  s.drags = Draggable.create(s.stickers.map((st) => st.wrap), {
-    type: "x,y", bounds: s.el, zIndexBoost: false,
-    onPress() { gsap.to(this.target.firstElementChild, { scale: 1.08, duration: 0.2, overwrite: "auto" }); },
-    onRelease() { gsap.to(this.target.firstElementChild, { scale: 1, duration: 0.4, ease: "back.out(2.5)", overwrite: "auto" }); },
-  });
+  // Draggable komt pas binnen als je een film opent; zonder werkt alles verder gewoon
+  loadDraggable().then((D) => {
+    if (!D || !s.open || s.busy || s.drags.length) return;
+    s.drags = D.create(s.stickers.map((st) => st.wrap), {
+      type: "x,y", bounds: s.el, zIndexBoost: false,
+      onPress() { gsap.to(this.target.firstElementChild, { scale: 1.08, duration: 0.2, overwrite: "auto" }); },
+      onRelease() { gsap.to(this.target.firstElementChild, { scale: 1, duration: 0.4, ease: "back.out(2.5)", overwrite: "auto" }); },
+    });
+  }).catch(() => {});
   // De ogen kijken eerst naar de film
   s.stickers.forEach((st) => st.eyes?.lookAt(window.innerWidth / 2, window.innerHeight / 2));
   s.close.focus({ preventScroll: true });
@@ -1625,7 +1637,6 @@ function bfClose(instant = false) {
     s.pulled.forEach(bfUnpull);
     s.pulled = [];
     bfUnpull(block);
-    block.style.transformOrigin = "";
     s.player.style.translate = "";
     gsap.set(s.screen, { clearProps: "transform" });
     s.el.classList.remove("is-open");
@@ -1648,7 +1659,7 @@ function bfClose(instant = false) {
   tl.to(s.close, { scale: 0.6, autoAlpha: 0, duration: 0.25, ease: "power2.in" }, 0);
   tl.to(s.player, { clipPath: "inset(50% 0% 50% 0% round 4px)", scale: 0.96, duration: 0.4, ease: "power3.in" }, 0.1);
   tl.to(s.bg, { clipPath: `circle(0px at ${at.x}px ${at.y}px)`, duration: 0.5, ease: "power3.inOut" }, 0.45);
-  tl.add(bfPull(block, { s: 1 }, 0.55, "power3.out"), 0.8);
+  tl.add(bfPull(block, { x: 0, y: 0, s: 1 }, 0.55, "power3.out"), 0.8);
   s.pulled.forEach((el, i) => tl.add(bfPull(el, { x: 0, y: 0, s: 1 }, 0.6, "back.out(1.6)"), 0.8 + i * 0.03));
 }
 
@@ -9044,6 +9055,9 @@ function initDurf(c) {
   let rung = -1;
   let side = 1;
   let arrived = false;
+  // Pas aangekomen als hij eerst lager op de ladder stond. Bij de terugknop staat de pagina bij het opbouwen nog even
+  // bovenaan: dan sprong hij buiten beeld, en bleef de echte aankomst later uit.
+  let low = false;
   // Sprongen per sport alleen als de JS de scroll zelf doet (Lenis met muis of trackpad): dan loopt alles gelijk.
   // Met een vinger scrolt de browser zelf en loopt een kop die elke frame wordt bijgezet net achter: dat wiebelt.
   // Daar blijft hij gewoon sticky en klimt hij op een eigen ritme zolang je scrolt.
@@ -9086,6 +9100,7 @@ function initDurf(c) {
     // Waar de sticky kop nu zou staan, en waar zijn onderkant op de ladder valt
     const top = Math.max(railTop, Math.min(railTop + m.h - m.kh, window.innerHeight - m.bottom - m.kh));
     const foot = top + m.kh - railTop;
+    if (foot > m.kh + 2) low = true;
     let i = Math.ceil((foot - m.sport / 2) / m.pitch - 0.001);
     i = Math.min(m.n - 1, Math.max(0, Math.ceil(i / m.every) * m.every));
     const at = (k) => k * m.pitch + m.sport / 2;
@@ -9094,7 +9109,7 @@ function initDurf(c) {
       if (rung >= 0 && window.scrollY !== lastY && foot > m.kh + 2 && foot < m.h - 2) climbRhythm();
       lastY = window.scrollY;
       rung = i;
-      if (!arrived && foot <= m.kh + 2 && window.scrollY < m.top) arrive();
+      if (!arrived && low && foot <= m.kh + 2 && window.scrollY < m.top) arrive();
       return;
     }
     if (i !== rung) {
@@ -9114,13 +9129,19 @@ function initDurf(c) {
     }
     offset = at(i) - foot;
     apply();
-    if (!arrived && foot <= m.kh + 2 && window.scrollY < m.top) arrive();
+    if (!arrived && low && foot <= m.kh + 2 && window.scrollY < m.top) arrive();
   };
   const refresh = () => { measure(); render(); };
   if (kop && rail) {
     gsap.set(kop, { transformOrigin: "50% 100%" });
     measure();
     render();
+    // Terug op een plek: de kop pas tonen als de pagina daar echt staat
+    if (c._restoreY != null) {
+      kop.style.visibility = "hidden";
+      const toon = gsap.delayedCall(0.1, () => { render(); kop.style.visibility = ""; });
+      cleanups.push(() => toon.kill());
+    }
     window.addEventListener("scroll", render, { passive: true });
     ScrollTrigger.addEventListener("refresh", refresh);
     cleanups.push(() => {
