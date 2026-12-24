@@ -18,6 +18,26 @@ if (window.Draggable) gsap.registerPlugin(Draggable);
 // SplitText is nodig voor data-tr="lines|chars" — laat een ontbrekende plugin global.js niet breken
 if (window.SplitText) gsap.registerPlugin(SplitText);
 
+// Tijdens het splitsen haalt SplitText de tekst even weg en meet dan. De pagina is op dat moment korter, en Safari zet
+// de scroll meteen terug als je onderaan staat: de Durfladder (begint onderaan) zakte daardoor na een paar seconden in
+// stappen weg. Dus houdt de pagina in het laatste stuk zijn hoogte vast tot de tekst weer terug is.
+function keepPageHeight(run) {
+  const body = document.body;
+  const root = document.documentElement;
+  if (!body || body._keepHeight || root.scrollHeight - window.scrollY - window.innerHeight > window.innerHeight) return run();
+  const before = body.style.minHeight;
+  body._keepHeight = true;
+  body.style.minHeight = `${body.offsetHeight}px`;
+  try { return run(); } finally {
+    body.style.minHeight = before;
+    body._keepHeight = false;
+  }
+}
+if (window.SplitText) ["split", "revert"].forEach((name) => {
+  const original = SplitText.prototype[name];
+  if (original) SplitText.prototype[name] = function (...args) { return keepPageHeight(() => original.apply(this, args)); };
+});
+
 // ==========================================================
 // GLOBAL STATE
 // ==========================================================
