@@ -703,6 +703,18 @@ body {
   animation: nav-sticker-wobble 2.6s ease-in-out 1.4s infinite;
 }
 
+/* Onderste regel (Diensten, Durfladder, mail): komt na de balken en gaat tegelijk met ze weg,
+   zodat er bij een paginawissel niets blijft hangen */
+.bold-nav__bottom {
+  opacity: 0;
+  transition: opacity 0.2s linear;
+}
+
+[data-navigation-status="active"] .bold-nav__bottom {
+  opacity: 1;
+  transition: opacity 0.3s linear 0.55s;
+}
+
 @keyframes nav-sticker-wobble {
   0%, 100% { transform: rotate(0deg); }
   50% { transform: rotate(-5deg); }
@@ -3913,4 +3925,16 @@ form > div:empty:not([class]) {
 /* De kop op twee regels in plaats van drie, even breed als de rest van het blok */
 .regular_section:has(+ #bordspel) .text_wrap_max30:has(> h2) {
   max-width: 46rem;
+}
+
+/* Telefoon en tablet: de start van de Durfladder vult het scherm. Eerst was dat blok lager en stak er bij binnenkomst
+   een stuk ladder en tekst van de trede erboven achter de menubalk uit. lvh: ook als de adresbalk inklapt. */
+@media screen and (max-width: 991px) {
+  .hero_section.bottom {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 100vh;
+    min-height: 100lvh;
+  }
 }

@@ -10,6 +10,9 @@ if ("scrollRestoration" in history) {
 }
 
 gsap.registerPlugin(ScrollTrigger, CustomEase);
+// ScrollTrigger zet scrollRestoration bij elke refresh terug op wat hij onthouden heeft ("auto"). Dan sprong bij terug
+// of vooruit de oude pagina eerst naar de scrollplek van de volgende, midden in zijn uitgang.
+ScrollTrigger.clearScrollMemory("manual");
 if (window.Draggable) gsap.registerPlugin(Draggable);
 
 // SplitText is nodig voor data-tr="lines|chars" — laat een ontbrekende plugin global.js niet breken
@@ -9095,7 +9098,12 @@ function initDurf(c) {
       return;
     }
     if (i !== rung) {
-      if (rung >= 0) {
+      // Een heel eind ineens (paginawissel, terugknop, andere hoogte) is geen klim: daar staat hij er gewoon.
+      if (rung >= 0 && Math.abs(at(rung) - at(i)) > window.innerHeight * 0.5) {
+        gsap.killTweensOf([hopY, hopR]);
+        hopY.v = 0;
+        hopR.v = 0;
+      } else if (rung >= 0) {
         // Sprongetje van de vorige sport naar deze, en om en om een wiebel
         hopY.v += at(rung) - at(i);
         side = -side;
@@ -9669,7 +9677,7 @@ const TR_MAP = [
   [".blok_stap_kop > h5, .blok_stap > .blok_tekst", "lines"],
   [".hero_section h1, .hero_section .text_main, .work_container > h2, .card-stack__item-h, .card-stack__item-p, .dropping-stack-card__h, .dropping-stack-card__p, " +
    ".text_wrap_resultaten h3, .text_wrap_review h2, .faq_wrap .text_wrap h2, .cta_items_wrap .text_main, " +
-   ".werk_card > h4, .werk_card > .text_main, .heading_wrap h3, .contact_hero_wrap h2, .contact_list .text_main, ._404 h2, .text_main-2, " +
+   ".werk_card > h4, .werk_card > .text_main, .heading_wrap :is(h1, h3), .contact_hero_wrap :is(h1, h2), .contact_list .text_main, ._404 :is(h1, h2), .text_main-2, " +
    ".slogan_wrap_footer .text_main", "lines"],
   [".hero_section.werk, .card-stack__item, .dropping-stack__item, ._100vh_sectie, .purple_bg, .sidebar, .color_container, footer.footer", "wipe"],
   // Werk: de cases komen uit de diepte naar voren (zoals bij scrollen)
@@ -9845,6 +9853,10 @@ const setIf = (targets, vars) => { if (targets && targets.length) gsap.set(targe
 const vh = () => window.innerHeight;
 const each = (n, per, max) => (n > 1 && n * per > max ? max / n : per);
 
+// Alle lettertypen meteen ophalen, ook het kleine met alleen de + en -. Kwam dat pas binnen op de eerste pagina waar het
+// nodig is, dan splitste SplitText elke kop opnieuw, midden in de paginawissel.
+document.fonts?.forEach((f) => { if (f.status === "unloaded" && /formula|helvetica/i.test(f.family)) f.load().catch(() => {}); });
+
 const trState = { headerTheme: "light" };
 // Geen overlap tussen weggaan en binnenkomen: het klaarzetten van de nieuwe pagina (splitsen, meten, beginstanden)
 // kost op een trage telefoon een paar frames. Dat gebeurt nu op het moment dat er niets beweegt, dus zie je het niet.
@@ -9911,10 +9923,39 @@ function isShown(el) {
 
 // Splitsen kost layout per kop. Bij binnenkomst alleen wat (bijna) in beeld staat;
 // de rest pas als hij meedoet aan een leave (ensureSplit in pageOut) of aan een scene.
+// Splitst een kop opnieuw (een lettertype dat later binnenkomt, een andere breedte) terwijl hij nog wacht of beweegt:
+// de nieuwe regels nemen stand en beweging van de oude over. Anders stond de kop er in één keer, midden in een wissel.
+function carryLines(el, oud, nieuw) {
+  const enter = el.closest('[data-barba="container"]')?._enter;
+  nieuw.forEach((l, i) => {
+    const o = oud[Math.min(i, oud.length - 1)];
+    const tw = gsap.getTweensOf(o).find((x) => x.vars.yPercent != null && x.progress() < 1);
+    const y = gsap.getProperty(o, "yPercent");
+    if (!y && !tw) return;
+    gsap.set(l, { yPercent: y });
+    if (!tw) return;
+    const wacht = tw.parent ? tw.startTime() - tw.parent.time() : 0;
+    gsap.to(l, { yPercent: tw.vars.yPercent, duration: Math.max(0.2, tw.duration() - tw.time()), delay: Math.max(0, wacht), ease: tw.time() > 0 ? "power3.out" : tw.vars.ease });
+  });
+  // De binnenkomst die nog moet beginnen, wijst nog naar de oude regels
+  if (enter?.lines && oud.some((o) => enter.lines.includes(o))) {
+    const at = enter.lines.findIndex((l) => oud.includes(l));
+    enter.lines = enter.lines.filter((l) => !oud.includes(l));
+    enter.lines.splice(at, 0, ...nieuw);
+  }
+  gsap.killTweensOf(oud);
+}
+
 function splitEl(el) {
   if (!window.SplitText || el._split) return;
   const t = el.getAttribute("data-tr");
-  if (t === "lines") el._split = SplitText.create(el, { type: "lines", mask: "lines", linesClass: "tr-line", autoSplit: true });
+  if (t === "lines") {
+    let oud = null;
+    el._split = SplitText.create(el, {
+      type: "lines", mask: "lines", linesClass: "tr-line", autoSplit: true,
+      onSplit(self) { if (oud) carryLines(el, oud, self.lines); oud = self.lines.slice(); },
+    });
+  }
   else if (t === "chars") el._split = SplitText.create(el, { type: "chars", mask: "chars", charsClass: "tr-char" });
 }
 
