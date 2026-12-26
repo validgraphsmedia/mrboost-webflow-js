@@ -3214,6 +3214,32 @@ function prepareCaseStack(scope = document) {
   scope.querySelectorAll("[data-dropping-stack-init]").forEach((stack) => stack.classList.add("is--stapel"));
 }
 
+// In een kaart krijgt de foto de ruimte die de tekst overlaat, dus een regel tekst meer gaf een lagere foto. De langste
+// tekst van de stapel bepaalt nu voor alle kaarten de teksthoogte (--kaart-tekst, zie global.css): elke foto even hoog.
+const STACK_TEXT = ".card-stack__item-top, .dropping-stack-card__words";
+function initStackText(c) {
+  c?.querySelectorAll(STACKS).forEach((stack) => {
+    const texts = [...stack.querySelectorAll(STACK_TEXT)];
+    if (stack._text || texts.length < 2) return;
+    let width = 0;
+    const fit = () => {
+      stack.style.removeProperty("--kaart-tekst");
+      const high = Math.max(...texts.map((el) => el.offsetHeight));
+      if (high) stack.style.setProperty("--kaart-tekst", `${high}px`);
+      width = stack.offsetWidth;
+    };
+    fit();
+    document.fonts?.ready.then(() => { if (stack._text) fit(); });
+    const ro = window.ResizeObserver ? new ResizeObserver(() => { if (stack.offsetWidth !== width) fit(); }) : null;
+    ro?.observe(stack);
+    stack._text = () => { ro?.disconnect(); stack._text = null; };
+  });
+}
+
+function destroyStackText(c) {
+  c?.querySelectorAll(STACKS).forEach((stack) => stack._text?.());
+}
+
 function initStackAway(c) {
   if (reducedMotion || !c) return;
   c.querySelectorAll(STACKS).forEach((stack) => {
@@ -9428,6 +9454,7 @@ function initPage(container, { stickers = true } = {}) {
   initDurf(container || document);
   initParallaxCards(container);
   initPassShrink(container);
+  initStackText(container);
   initStackAway(container);
   initBlokStappen(container || document);
   initCaseHover(container);
@@ -9768,6 +9795,7 @@ function destroyPageSteps(container, { triggers = true } = {}) {
     () => destroyDurf(container),
     () => destroyPassShrink(container),
     () => destroyStackAway(container),
+    () => destroyStackText(container),
     () => destroyCaseHover(container),
     () => container.querySelectorAll(".blok_kaarten").forEach((grid) => grid._kaartHover?.()),
   ];
@@ -10457,7 +10485,14 @@ function pageOut(c, scenes = []) {
   scenes.forEach((t) => tl.add(t, 0));
   wordmarkOut(c, tl);
   // Vangnet: wat nu nog nergens bij hoort (ook binnen een scène die zelf niets doet) drijft weg
-  const taken = [...vis, ...p.sticker, ...p.media, ...c.querySelectorAll(WORDMARKS)];
+  // Een opengeklapt antwoord (FAQ) klapt dicht zoals het openging, met de tekst erin. Eerst vielen alleen de letters
+  // eruit en bleef het paarse vlak leeg staan tot de pagina weg was.
+  const answers = [...c.querySelectorAll('[data-accordion-status="active"] .accordion-css__item-bottom')].filter((el) => inView(el, h));
+  if (answers.length) {
+    p.lines = p.lines.filter((l) => !answers.some((a) => a.contains(l)));
+    tl.fromTo(answers, { clipPath: "inset(0% 0% 0% 0% round 1rem)" }, { clipPath: "inset(0% 0% 100% 0% round 1rem)", duration: 0.4, ease: "power3.inOut" }, 0);
+  }
+  const taken = [...vis, ...p.sticker, ...p.media, ...answers, ...c.querySelectorAll(WORDMARKS)];
   const loose = looseLeaves(c, h, taken);
   // Wat nog niet binnen is (boven/onder zijn masker) slaan we over, anders schiet het er even doorheen
   const inPlace = (el) => Math.abs(gsap.getProperty(el, "yPercent")) < 50;
