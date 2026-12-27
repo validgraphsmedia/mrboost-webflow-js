@@ -2245,8 +2245,8 @@ html.pl-running [data-cookie] {
   border: 1.5px solid var(--_colors---zwart);
 }
 
-/* Op de lila en de crème kaart zwarte kop en tags, zoals op de andere lila en crème kaarten */
-.dropping-stack__list.w-dyn-items > .w-dyn-item:is(:nth-child(4n+3), :nth-child(4n+4)) :is(.dropping-stack-card__h, .dropping-stack-card__words, .dropping-stack-card__p) {
+/* Op de lila en de crème kaart zwarte kop, omschrijving en tags, zoals op de andere lila en crème kaarten */
+.dropping-stack__list.w-dyn-items > .w-dyn-item:is(:nth-child(4n+3), :nth-child(4n+4)) :is(.dropping-stack-card__h, .dropping-stack-card__words, .dropping-stack-card__p, .card-stack__item-p) {
   color: var(--_colors---zwart);
 }
 
