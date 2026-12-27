@@ -10698,6 +10698,31 @@ function slowConnection() {
   return !!entry && entry.duration > PRELOADER_SLOW;
 }
 
+// Op een trage verbinding toont de head-code (Webflow) de pagina al vóór deze code binnen is: html.is-vroeg.
+// Dan geen intro, en wat er al staat blijft staan: opnieuw laten binnenkomen zou het eerst weer weghalen.
+let shownEarly = false;
+function checkShownEarly() {
+  window.stercqVroeg?.stop();
+  shownEarly = document.documentElement.classList.contains("is-vroeg");
+}
+
+function keepShown(c) {
+  const h = vh();
+  c._pageTheme = c.getAttribute("data-header-theme") || detectHeaderTheme(c);
+  c._enter = null;
+  c.querySelectorAll("[data-tr]").forEach((el) => { if (inView(el, h)) el._entered = true; });
+  REVEAL_GROUPS.forEach(([wrapSel, itemSel]) => c.querySelectorAll(wrapSel).forEach((wrap) => {
+    if (!inView(wrap, h)) return;
+    wrap._entered = true;
+    wrap.querySelectorAll(itemSel).forEach((el) => { el._entered = true; });
+  }));
+  c.querySelectorAll(WORDMARKS).forEach((wrap) => {
+    if (wrap.getAttribute("data-wordmark") === "none" || !inView(wrap, h)) return;
+    const wm = wrap._wordmark || wordmarkLetters(wrap);
+    if (wm) { wrap._wordmark = wm; wm.played = true; }
+  });
+}
+
 function hidePreloader(el) {
   document.documentElement.classList.remove("pl-running");
   document.documentElement.classList.add("pl-done");
@@ -10723,7 +10748,7 @@ function startPreloader() {
   if (forced) html.classList.remove("no-preloader");
   const inEditor = html.classList.contains("w-editor") || window.Webflow?.env?.("editor");
   if (reducedMotion || inEditor || (seen && !forced) || !window.gsap) { hidePreloader(el); return null; }
-  if (!forced && slowConnection()) {
+  if (!forced && (shownEarly || slowConnection())) {
     try { sessionStorage.setItem(PRELOADER_KEY, "1"); } catch (e) { /* niet erg */ }
     hidePreloader(el);
     return null;
@@ -11160,7 +11185,8 @@ async function initFirstEnter(preloader = null) {
   if (anchor) restoreScroll(c, () => hashTop(anchor));
   applyTrMap(c);
   splitAll(c);
-  setInitialStates(c);
+  if (shownEarly) keepShown(c);
+  else setInitialStates(c);
   initScrollReveals(c);
   ScrollTrigger.refresh();
   document.documentElement.classList.add("is-ready");
@@ -11331,6 +11357,14 @@ function findCookieBanner() {
     if (sw._kind === "functioneel") sw.setAttribute("aria-disabled", "true");
     ui.switches.push(sw);
   });
+  // Op de telefoon is het een smalle balk: daar toont de css alleen de eerste zin
+  const first = /^\s*(.+?[.!?])\s+(\S.*)$/s.exec(text && !text.children.length ? text.textContent : "");
+  if (first) {
+    const more = document.createElement("span");
+    more.className = "cookie_more";
+    more.textContent = ` ${first[2]}`;
+    text.replaceChildren(first[1], more);
+  }
   // In de Designer staat alles open; hier de eerste stand
   if (prefs) prefs.hidden = true;
   if (ui.save) ui.save.hidden = true;
@@ -11690,6 +11724,7 @@ function dropCookieCopies(c) {
 // ==========================================================
 
 function initSite() {
+  checkShownEarly();
   guardTurnstileScript();
   initLenis();
   // Zo vroeg mogelijk: hij ligt al over de pagina (CSS), de rest wordt eronder opgebouwd
