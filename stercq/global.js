@@ -7644,6 +7644,7 @@ function groupItemShown(el) {
 
 function revealEl(el, delay = 0) {
   el._revealFired = true;
+  delay = Math.max(delay, filmWait(el));
   const type = el._revealType;
   const tl = gsap.timeline({ delay });
   gsap.set(el, { autoAlpha: 1 });
@@ -9897,9 +9898,10 @@ const TR_MAP = [
   [".review", "media", "float", "float"],
   // De boog boven de footer: de kaarten zelf, in willekeurige volgorde (zoals bij scrollen)
   [".radial-cards-marquee .demo-card", "media", "pop", "pop"],
-  // Brandfilm (home): het blok veegt in en uit zoals de andere beelden, de sticker erop wordt erop geplakt
+  // Brandfilm (home): het blok komt als één geheel uit de diepte naar voren, net als de cases (een veeg sneed door
+  // de drie bewegende video's heen). Staat het, dan wordt de sticker erop geplakt. Bij een wissel veegt het mee weg.
   [".brand_movie_sticker", "sticker"],
-  [".brand_movie", "media", "wipe", "wipe"],
+  [".brand_movie", "media", "depth", "wipe"],
   [".marquee-advanced, .werk_img, " +
    ".rich_text, .document_list_small", "media", "wipe", "wipe"],
 ];
@@ -10635,7 +10637,7 @@ function pageIn(c) {
     const m = IN[type];
     const list = type === "sticker" ? gsap.utils.shuffle(els.slice()) : els;
     const st = each(list.length, m.each, m.max);
-    list.forEach((el, i) => tl.to(el, m.to(el), at + i * st));
+    list.forEach((el, i) => tl.to(el, m.to(el), Math.max(at + i * st, filmWait(el))));
   });
   (c._enterGroups || []).forEach((g) => g.items.forEach((el, i) => tl.to(el, IN[g.type].to(el), t + 0.15 + i * g.gap)));
   c._enterGroups = null;
@@ -10644,6 +10646,13 @@ function pageIn(c) {
   c._enterExtras = null;
 
   return tl;
+}
+
+// De sticker op het filmblok wacht tot het blok (bijna) stilstaat: hoeveel seconden nog
+const FILM_STICKER_AFTER = 0.65;
+function filmWait(el) {
+  const at = el.matches(".brand_movie_sticker") && el.closest(".brand_movie")?._depthAt;
+  return at ? Math.max(0, at + FILM_STICKER_AFTER - gsap.ticker.time) : 0;
 }
 
 // Uit de diepte naar voren: klein, iets lager en scheef, en het beeld erin zoomt tegengesteld uit.
@@ -10656,6 +10665,11 @@ function depthIn(tl, els, at) {
       .fromTo(el, { scale: 0.86, y: "3rem", rotation: base(el) + rnd(2, 4) * (Math.random() < 0.5 ? -1 : 1) },
         { scale: 1, y: 0, rotation: base(el), duration: 1.1, ease: REVEAL_EASE }, t0);
     if (img) tl.fromTo(img, { scale: 1.2 }, { scale: 1, duration: 1.3, ease: REVEAL_EASE }, t0);
+    if (el.matches(".brand_movie")) {
+      el._depthAt = gsap.ticker.time + tl.delay() + t0;
+      // Geen transform laten staan: de video erin blijft anders een eigen laag
+      tl.set(el, { clearProps: "transform" }, t0 + 1.1);
+    }
   });
 }
 
