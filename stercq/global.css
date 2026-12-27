@@ -1005,6 +1005,17 @@ html.w-mod-js:not(.wf-design-mode) .contact_hero_wrap [data-eyes] {
   pointer-events: none;
 }
 
+/* De smiley is vierkant en dus hoger dan de andere stickers: kleiner, anders snijdt het menu hem af */
+.contact_copy_sticker[src*="smiley"] {
+  width: clamp(3.75rem, 6.2vw, 5.5rem);
+}
+
+@media (max-width: 767px) {
+  .contact_copy_sticker[src*="smiley"] {
+    width: 3.25rem;
+  }
+}
+
 /* Confetti uit de knop */
 .contact_confetti {
   position: fixed;

@@ -2219,7 +2219,7 @@ function initContactForm(scope = document) {
     const lockHeading = () => lockContactHeading(heading, hero, titles);
     if (heading) cleanups.push(() => { heading.style.minHeight = ""; });
 
-    // Achter de laatste regel van de kop: op desktop flink los van de tekst, iets lager
+    // Vlak achter de laatste regel van de kop
     function placeEyes(instant) {
       const lines = heading?._split?.lines;
       const op = eyesBox?.offsetParent;
@@ -2229,7 +2229,7 @@ function initContactForm(scope = document) {
       const fs = parseFloat(getComputedStyle(heading).fontSize);
       const w = eyesBox.offsetWidth, h = eyesBox.offsetHeight;
       const desk = sideBySide();
-      const gap = fs * (desk ? 0.7 : 0.15);
+      const gap = fs * (desk ? 0.22 : 0.15);
       const maxRight = desk ? colRight + 24 + w : colRight;
       // Achter de laatste regel; past dat niet, dan achter een regel erboven met ruimte; anders rechtsboven de kop
       const spots = [...lines].map((line) => {
@@ -2238,11 +2238,12 @@ function initContactForm(scope = document) {
         return { tr: range.getBoundingClientRect(), mr: line.parentElement.getBoundingClientRect() };
       });
       // Een plek is goed als de ogen erin passen en over geen enkele regel tekst vallen
-      const clear = (left, top) => spots.every(({ tr }) => left + 4 >= tr.right || left + w - 4 <= tr.left || top + 4 >= tr.bottom || top + h - 4 <= tr.top);
-      const fit = [...spots].reverse().map(({ tr, mr }) => ({
+      const clear = (left, top) => spots.every(({ tr, mr }) => left + 4 >= tr.right || left + w - 4 <= tr.left || top + 4 >= mr.bottom || top + h - 4 <= mr.top);
+      // Achter een regel erboven: niet lager dan de regel eronder begint, zodat ze naast de kop passen en niet onder het menu vallen
+      const fit = spots.map(({ tr, mr }, i) => ({
         left: tr.right + gap,
-        top: mr.top + (mr.height - h) / 2 + fs * (desk ? 0.38 : 0.1),
-      })).find((c) => c.left + w <= maxRight && clear(c.left, c.top));
+        top: Math.min(mr.top + (mr.height - h) / 2 + fs * 0.1, i < spots.length - 1 ? spots[i + 1].mr.top - h + 2 : Infinity),
+      })).reverse().find((c) => c.left + w <= maxRight && clear(c.left, c.top));
       let x, y;
       if (fit) {
         x = fit.left - or.left;
@@ -10675,6 +10676,13 @@ function depthIn(tl, els, at) {
 
 const PRELOADER_KEY = "stercq-preloader";
 const PRELOADER_SPEED = 1.35;
+// Trage verbinding: deed deze code er langer dan zoveel ms over om binnen te komen, dan slaan we de intro over.
+// Gemeten: 0,3 s op gewone 4G, 0,7 s op matige 4G, 1,5 s of meer op trage. Uit de cache is het bijna 0.
+const PRELOADER_SLOW = 1100;
+function slowConnection() {
+  const entry = performance.getEntriesByType?.("resource").find((e) => /\/stercq\/global(\.min)?\.js/.test(e.name));
+  return !!entry && entry.duration > PRELOADER_SLOW;
+}
 
 function hidePreloader(el) {
   document.documentElement.classList.remove("pl-running");
@@ -10701,6 +10709,11 @@ function startPreloader() {
   if (forced) html.classList.remove("no-preloader");
   const inEditor = html.classList.contains("w-editor") || window.Webflow?.env?.("editor");
   if (reducedMotion || inEditor || (seen && !forced) || !window.gsap) { hidePreloader(el); return null; }
+  if (!forced && slowConnection()) {
+    try { sessionStorage.setItem(PRELOADER_KEY, "1"); } catch (e) { /* niet erg */ }
+    hidePreloader(el);
+    return null;
+  }
   html.classList.add("pl-running");
   // Een logo-embed met een clipPath (zoals het header-logo) knipt de letters af zodra ze bewegen,
   // en zijn id's botsen met die van het logo in de header. Hier is dat niet nodig: weg ermee.
