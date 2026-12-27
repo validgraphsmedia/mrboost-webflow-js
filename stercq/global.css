@@ -4102,3 +4102,33 @@ form > div:empty:not([class]) {
     width: min(100cqw, var(--foto-hoog) * 0.75);
   }
 }
+
+/* ==========================================================
+   STERCQ IS... (Over Stercq): icoontje naast het woord in plaats van over de laatste letter,
+   en op telefoon hetzelfde om en om kantelen van de kaarten als op desktop
+   ========================================================== */
+._3_text_wrap .rotated_text .sticker {
+  margin-left: 0.25rem;
+}
+
+/* "Durft" is korter dan "gewoon": de halter staat naast de onderste, langste regel */
+._3_text_wrap:nth-child(5) .rotated_text .sticker {
+  align-self: flex-end;
+}
+
+@media (max-width: 767px) {
+  ._2_col_wrap > .over_card:nth-child(4) {
+    transform: rotate(4deg);
+  }
+
+  ._2_col_wrap > .over_card:nth-child(6) {
+    transform: rotate(-2.5deg);
+  }
+}
+
+@media (max-width: 479px) {
+  ._3_text_wrap .rotated_text .sticker {
+    width: 4.25rem;
+    height: 4.25rem;
+  }
+}
