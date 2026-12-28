@@ -8744,7 +8744,10 @@ function dtUitslag(oud) {
     if (s.zelf !== n) treden[s.zelf - 1].append(dtMaak("i", "", "Dacht jij"));
     remi = dtPlak("is--trede", "remi");
     if (remi) treden[n - 1].append(remi);
-    bord.href = `mailto:hallo@stercq.nl?subject=${encodeURIComponent("Durfladder, het bordspel")}`;
+    // Naar het aanvraagformulier op de Durfladder. Staat dat er niet, dan gewoon een mail.
+    const aanvraag = document.querySelector("#bordspel form");
+    bord.href = aanvraag ? "#bordspel" : `mailto:hallo@stercq.nl?subject=${encodeURIComponent("Durfladder, het bordspel")}`;
+    if (aanvraag) bord.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); s.naar = aanvraag; dtClose(); });
     knoppen.append(dtContact(s.tpl, dtSmall() ? "Treetje hoger" : "Help me een treetje hoger"), nog, bord);
     boven.append(rij, knoppen);
     tekst.append(dtMaak("h3", "dt_oordeel", c.title));
@@ -8957,8 +8960,11 @@ function dtClose(weg = false) {
     s.el.classList.remove("is-open");
     s.el.style.clipPath = "";
     gsap.set(s.el, { clearProps: "transform" });
+    const naar = s.naar;
+    s.naar = null;
     if (weg) return;
     unlockScroll();
+    if (naar?.isConnected) return dtNaar(naar);
     if (s.terug?.isConnected) s.terug.focus({ preventScroll: true });
   };
   if (weg || reducedMotion) return done();
@@ -8968,6 +8974,14 @@ function dtClose(weg = false) {
   tl.fromTo(s.el, { clipPath: DT_OPEN }, { clipPath: DT_DICHT, duration: 0.7, ease: "power4.inOut" }, 0);
   s.pagina?.weg(false);
   if (s.pagina) tl.add(s.pagina.terug(), 0.5);
+}
+
+// "Ik wil dat bordspel": het spel is dicht, rustig naar het formulier en de cursor in het eerste veld
+function dtNaar(form) {
+  const top = Math.max(0, form.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.55);
+  if (lenis) lenis.scrollTo(top, { duration: 1.2, easing: (t) => 1 - Math.pow(1 - t, 4), force: true });
+  else window.scrollTo({ top, behavior: reducedMotion ? "auto" : "smooth" });
+  setTimeout(() => form.querySelector("input[required]")?.focus({ preventScroll: true }), 1300);
 }
 
 // Paginawissel terwijl het spel open staat (Help me een treetje hoger): het spel blijft staan en rolt omhoog als de nieuwe pagina er is
@@ -9697,6 +9711,7 @@ function initKaartHover(c) {
 // beweging en popt erop en eraf zoals elke sticker. Alleen boven iets dat echt ergens naartoe linkt (of met
 // data-cursor-sticker="tekst"), en niet boven een knop. Eén element voor de hele site, via delegatie.
 const CURSOR_TARGETS = "[data-cursor-sticker], .werk_card, .case_next, .case_next_mini, .card-stack__item, .dropping-stack-card";
+const PLAY_ICON = '<svg viewBox="0 0 17 19"><path d="M1.5 1.5v16l14-8z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
 let hideCursorSticker = () => {};
 function initCursorSticker() {
   if (reducedMotion || !hoverMQ.matches || document.querySelector(".cursor-sticker")) return;
@@ -9719,7 +9734,9 @@ function initCursorSticker() {
     return !!href && href !== "#";
   };
   const show = (t) => {
-    text.textContent = t.getAttribute("data-cursor-sticker") || "Bekijk case";
+    // Boven een casefilm: het playteken, net als op de sticker zelf
+    if (t.querySelector(":scope > .case_film_sticker")) text.innerHTML = PLAY_ICON;
+    else text.textContent = t.getAttribute("data-cursor-sticker") || "Bekijk case";
     shown = true;
     gsap.to(el, { scale: 1, duration: 0.5, ease: "back.out(2.2)", overwrite: "auto" });
   };
@@ -9962,9 +9979,9 @@ function markShowreel(c) {
   });
 }
 
-// Cases met een film: dezelfde ronde sticker op het hoofdbeeld en op beeld 1, in plaats van het muisicoon.
+// Cases met een film: dezelfde ronde sticker, midden op het beeld en met alleen een playteken, op het hoofdbeeld en op beeld 1, in plaats van het muisicoon.
 // Pas na tidyCase: die zet de film in het hoofdbeeld en haalt lege filmblokken weg.
-const CASE_FILM_LABEL = "Bekijk film";
+const CASE_FILM_LABEL = "Bekijk film";   // alleen nog om de cursor-sticker aan te zetten, die toont hier het playteken
 function markCaseFilm(c) {
   c.querySelectorAll(".case_card[data-brandfilm]").forEach((block) => {
     if (block.querySelector(".case_film_sticker") || !Object.keys(bfFilms(block)).length) return;
@@ -9974,8 +9991,7 @@ function markCaseFilm(c) {
     const mark = document.createElement("div");
     mark.className = "case_film_sticker";
     mark.setAttribute("aria-hidden", "true");
-    mark.innerHTML = '<div class="showreel_sticker"><span class="cursor-sticker__text"></span></div>';
-    mark.querySelector("span").textContent = label;
+    mark.innerHTML = `<div class="showreel_sticker">${PLAY_ICON}</div>`;
     block.appendChild(mark);
   });
 }

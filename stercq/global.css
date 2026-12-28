@@ -4038,27 +4038,16 @@ form > div:empty:not([class]) {
 }
 
 /* ==========================================================
-   DURFLADDER: gelijke ruimte tussen footer, "Zin om hogerop te komen?", bordspel en "En? Waar sta je?".
+   DURFLADDER: gelijke ruimte tussen footer, bordspel en "En? Waar sta je?".
    Was 160, 320 en 352 px onder elkaar. De hero heeft bovenin al ruimte voor de menubalk (12rem).
    ========================================================== */
-.regular_section:has(+ #bordspel),
 #bordspel {
   --lucht: clamp(8.5rem, 14.4vw, 13rem);
 }
 
-.regular_section:has(+ #bordspel) {
-  margin-top: var(--lucht);
-  margin-bottom: calc(var(--lucht) / 2);
-}
-
 #bordspel {
-  margin-top: calc(var(--lucht) / 2);
+  margin-top: var(--lucht);
   margin-bottom: max(0px, calc(var(--lucht) - 12rem));
-}
-
-/* De kop op twee regels in plaats van drie, even breed als de rest van het blok */
-.regular_section:has(+ #bordspel) .text_wrap_max30:has(> h2) {
-  max-width: 46rem;
 }
 
 /* De start van de Durfladder vult altijd het scherm. Eerst was dat blok op telefoon en op hoge vensters lager, en stak er
@@ -4254,9 +4243,35 @@ form > div:empty:not([class]) {
   }
 }
 
-/* "Bekijk film" altijd op twee regels, ook in de kleine sticker op telefoon */
-.case_film_sticker .cursor-sticker__text {
-  max-width: min-content;
+/* De filmsticker staat midden op het beeld, met alleen een playteken: zo zie je meteen dat er een film achter zit */
+.case_film_sticker {
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+}
+
+.case_film_sticker svg,
+.cursor-sticker svg {
+  display: block;
+  width: 2.3rem;
+  height: auto;
+  margin-left: 0.4rem;
+}
+
+/* De tekst in de cursor-sticker heeft bovenin ruimte voor het lettertype; het playteken niet */
+.cursor-sticker__text:has(> svg) {
+  padding-top: 0;
+}
+
+@media screen and (max-width: 767px) {
+  .case_film_sticker .showreel_sticker {
+    width: 5.5rem;
+    height: 5.5rem;
+  }
+
+  .case_film_sticker svg {
+    width: 1.75rem;
+    margin-left: 0.3rem;
+  }
 }
 
 /* ==========================================================
