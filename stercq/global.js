@@ -2420,12 +2420,14 @@ function initContactForm(scope = document) {
       const io2 = new IntersectionObserver(([entry]) => {
         if (!entry.isIntersecting) return;
         io2.disconnect();
-        gsap.delayedCall(0.35, () => { if (!alive) return; placeEyes(true); showEyes(); look(); });
-        gsap.delayedCall(0.5, () => {
-          if (!alive || step !== 0 || sent || copyStk) return;
-          copyStk = makeSticker(stickerFor(0));
-          if (copyStk) { gsap.set(copyStk, { autoAlpha: 0 }); popIn(copyStk); }
-        });
+        gsap.delayedCall(0.05, () => { if (!alive) return; placeEyes(true); showEyes(); look(); });
+        // De sticker eerst laden en dan pas laten springen: anders is de sprong al voorbij als hij binnen is
+        if (step !== 0 || sent || copyStk) return;
+        const first = copyStk = makeSticker(stickerFor(0));
+        if (!first) return;
+        gsap.set(first, { autoAlpha: 0 });
+        const pop = () => gsap.delayedCall(0.12, () => { if (alive && copyStk === first) popIn(first); });
+        (first.decode ? first.decode() : Promise.resolve()).then(pop, pop);
       }, { threshold: 0.3 });
       io2.observe(headWrap);
       cleanups.push(() => io2.disconnect());
@@ -3335,13 +3337,19 @@ function swapName(label, text) {
   current.classList.add("is--out");
   const next = nameWord(text);
   label.appendChild(next);
+  // Zo ver weg dat hij helemaal buiten het label staat: het label heeft ruimte boven en onder de naam,
+  // en de letters steken iets buiten hun regel. Met 110% van de regel piepte de volgende naam onderin al mee.
+  const spare = parseFloat(getComputedStyle(label).fontSize) * 0.2;
+  const above = -(current.offsetTop + current.offsetHeight + spare);
+  const below = label.offsetHeight - current.offsetTop + spare;
+  gsap.set(next, { y: below });
   label.style.width = "";
   const to = label.offsetWidth;
   label.style.width = `${from}px`;
 
   const i = (label._tilt = ((label._tilt ?? 0) + 1) % SHUFFLE_TILTS.length);
   const tl = gsap.timeline({ onComplete: () => { current.remove(); label.style.width = ""; } });
-  tl.to(current, { yPercent: -110, duration: 0.3, ease: "power3.in" }, 0)
+  tl.to(current, { y: above, duration: 0.3, ease: "power3.in" }, 0)
     .to(label, { width: to, duration: 0.55, ease: "power3.inOut" }, 0.05)
     // Het label wordt opnieuw geplakt: een tikje groter en de andere kant op gekanteld
     .to(label, { keyframes: [
@@ -3349,7 +3357,7 @@ function swapName(label, text) {
       { scale: 1, duration: 0.45, ease: "back.out(2)" },
     ] }, 0.1)
     .to(label, { rotation: SHUFFLE_TILTS[i], duration: 0.6, ease: "back.out(2.2)" }, 0.1)
-    .fromTo(next, { yPercent: 110 }, { yPercent: 0, duration: 0.7, ease: REVEAL_EASE }, 0.18);
+    .fromTo(next, { y: below }, { y: 0, duration: 0.7, ease: REVEAL_EASE }, 0.18);
   return tl;
 }
 
