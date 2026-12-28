@@ -1589,7 +1589,8 @@ html.w-mod-js:not(.wf-design-mode) [data-success-sticker] {
   background-color: transparent;
 }
 
-.brand_movie_sticker.is--showreel {
+.brand_movie_sticker.is--showreel,
+.case_film_sticker {
   position: absolute;
   right: clamp(0.9rem, 2vw, 2rem);
   bottom: clamp(0.9rem, 2vw, 2rem);
@@ -1626,7 +1627,8 @@ html.w-mod-js:not(.wf-design-mode) [data-success-sticker] {
 
 /* Met de muis erboven hangt hij aan de cursor */
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .brand_movie:hover .showreel_sticker {
+  .brand_movie:hover .showreel_sticker,
+  .case_card:hover > .case_film_sticker .showreel_sticker {
     scale: 0;
     transition: scale 0.2s cubic-bezier(.7, 0, .3, 1);
   }
@@ -4250,4 +4252,9 @@ form > div:empty:not([class]) {
   .list_wrap_footer .text_main {
     font-size: 0.9375rem;
   }
+}
+
+/* "Bekijk film" altijd op twee regels, ook in de kleine sticker op telefoon */
+.case_film_sticker .cursor-sticker__text {
+  max-width: min-content;
 }

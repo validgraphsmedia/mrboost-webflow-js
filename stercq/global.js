@@ -9954,11 +9954,30 @@ function markShowreel(c) {
   });
 }
 
+// Cases met een film: dezelfde ronde sticker op het hoofdbeeld en op beeld 1, in plaats van het muisicoon.
+// Pas na tidyCase: die zet de film in het hoofdbeeld en haalt lege filmblokken weg.
+const CASE_FILM_LABEL = "Bekijk film";
+function markCaseFilm(c) {
+  c.querySelectorAll(".case_card[data-brandfilm]").forEach((block) => {
+    if (block.querySelector(".case_film_sticker") || !Object.keys(bfFilms(block)).length) return;
+    const label = block.getAttribute("data-cursor-sticker") || CASE_FILM_LABEL;
+    block.setAttribute("data-cursor-sticker", label);
+    block.querySelector(".open_vid")?.remove();
+    const mark = document.createElement("div");
+    mark.className = "case_film_sticker";
+    mark.setAttribute("aria-hidden", "true");
+    mark.innerHTML = '<div class="showreel_sticker"><span class="cursor-sticker__text"></span></div>';
+    mark.querySelector("span").textContent = label;
+    block.appendChild(mark);
+  });
+}
+
 function applyTrMap(c) {
   markShowreel(c);
   keepOneLine(c);
   labelLastWord(c);
   tidyCase(c);
+  markCaseFilm(c);
   tidyCaseLists(c);
   fillCaseStickers(c);
   sizeCaseStickers(c);
