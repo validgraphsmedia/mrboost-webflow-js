@@ -7775,7 +7775,8 @@ function initScrollReveals(c) {
     return;
   }
   ScrollTrigger.batch(loose, {
-    start: "top 88%",
+    // clamp: wat onderaan de pagina staat (de KvK-regel in de footer) haalt 88% nooit en bleef anders onzichtbaar
+    start: "clamp(top 88%)",
     once: true,
     interval: 0.06,
     batchMax: 10,
