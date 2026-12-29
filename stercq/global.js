@@ -8982,17 +8982,31 @@ function dtOpnieuw() {
 const DT_DICHT = "inset(0% 0% 100% 0%)", DT_OPEN = "inset(0% 0% 0% 0%)";
 function dtPagina(c) {
   if (!c) return null;
+  const regels = (el) => (el._split?.lines || []).filter((l) => l.isConnected), hoog = (l) => Math.abs(gsap.getProperty(l, "yPercent")) > 1;
+  // Koppen en teksten die er nu staan: die moeten er straks weer staan
+  const koppen = [...c.querySelectorAll('[data-tr="lines"], [data-tr="tag-title"], [data-tr="tag"]')].filter((el) => inView(el) && isShown(el) && !regels(el).some((l) => Math.abs(gsap.getProperty(l, "yPercent")) >= 50));
   const zones = [...c.querySelectorAll("[data-sticker-zone]")].map((z) => [z, z._stickerHold]), uit = pageOut(c);
   const weg = (ja) => { c.style.visibility = ja ? "hidden" : ""; };
+  const oud = new Set(koppen.flatMap(regels));
+  // Verandert het venster van maat terwijl het spel open staat (ook door een schuifbalk die verdwijnt), dan splitst
+  // SplitText de koppen opnieuw. De teruggaande tijdlijn wijst dan nog naar de oude regels en de nieuwe bleven weg.
+  const heel = (alles) => {
+    const kwijt = koppen.flatMap(regels).filter((l) => (alles || !oud.has(l)) && hoog(l));
+    if (kwijt.length) gsap.to(kwijt, { yPercent: 0, duration: 0.6, ease: "power3.out", overwrite: true });
+  };
   return {
     weg,
     terug() {
       weg(false);
       uit.pause();
+      heel();
       return gsap.fromTo(uit, { time: uit.duration() }, {
         time: 0, duration: 0.7, ease: "power1.out",
         onComplete() {
           c._leaving = false;
+          // Helemaal weg, anders neemt een kop die later opnieuw splitst de uit-beweging alsnog over (zie carryLines)
+          uit.kill();
+          heel(true);
           zones.forEach(([z, hield]) => { z._stickerHold = hield; });
           updateHeaderState();
         },
