@@ -2931,13 +2931,14 @@ function destroyFormTurnstiles(scope = document) {
 
 // Bij de eerste load tekent Webflow de spamcheck van de nieuwsbrief zelf, precies als je daar aankomt (200px ervoor).
 // Dat is zwaar en gaf in Safari een haper op de boog. Dus ook hier: pas tekenen als iemand het formulier aanraakt.
+// Ook voor het bordspel op de Durfladder: die spamcheck begon precies tijdens de confetti van de kop eronder.
 function lazyTurnstile() {
   const ts = window.turnstile;
   if (!ts?.render || ts._lazy) return;
   const render = ts.render;
   const lazy = function (box, options) {
     const form = box?.closest?.("form");
-    if (!form || form._ownTurnstile || form._tsTouched || !form.closest("section")?.querySelector(".radial_marquee")) {
+    if (!form || form._ownTurnstile || form._tsTouched || !(form.closest("#bordspel") || form.closest("section")?.querySelector(".radial_marquee"))) {
       return render.call(ts, box, options);
     }
     const wrap = form.closest(".w-form");
@@ -2985,6 +2986,13 @@ function applyTurnstileToken(form) {
   if (d) d.turnstileToken = form._turnstileToken;
   form.querySelectorAll('input[type="submit"]').forEach((b) => { b.disabled = false; b.classList.remove("w-form-loading"); });
 }
+
+// Klaar zodra er geen confetti (meer) vliegt, hooguit 2 seconden later
+const confettiGone = () => new Promise((resolve) => {
+  const until = performance.now() + 2000;
+  const look = () => (document.querySelector(".contact_confetti") && performance.now() < until ? setTimeout(look, 120) : resolve());
+  look();
+});
 
 // Confetti: papiersnippers in de huiskleuren, vanuit de knop
 function contactConfetti(x, y) {
@@ -4783,6 +4791,8 @@ function initStickerZones(scope = document) {
       afterTransition(() => loadMatter()
         .then(async (Matter) => {
           await warmZoneColliders(zone);
+          // Vliegt er confetti (Durfladder)? Dan even wachten: het opbouwen kost een paar frames
+          await confettiGone();
           if (zone.isConnected) initStickerZone(zone, Matter);
         })
         .catch(() => console.warn("Stercq: matter-js kon niet laden")));
@@ -8778,7 +8788,7 @@ function dtStuur(r) {
     form.querySelector(".form-note")?.remove();
     thuis.append(wrap);
   };
-  tekst.append(dtMaak("h3", "", "Mag Remi meekijken?"), dtMaak("p", "", "Laat je naam en e-mailadres achter. Remi krijgt dan je trede, je eigen inschatting en je score. Je losse antwoorden blijven bij jou."));
+  tekst.append(dtMaak("h3", "", "Durf je ’m te delen?"), dtMaak("p", "", "Laat je naam en e-mailadres achter. Remi krijgt dan je trede, je eigen inschatting en je score. Je losse antwoorden blijven bij jou."));
   blok.append(tekst, wrap);
   return blok;
 }
@@ -8829,7 +8839,11 @@ function dtUitslag(oud) {
   const stuur = n ? dtStuur(r) : null;
   u.append(boven, tekst, lijst);
   if (stuur) u.append(stuur);
-  if (n) u.append(dtMaak("p", "dt_klein", `${inzicht.note ? `${inzicht.note} ` : ""}${r.indicative ? `Indicatief: je hebt ${r.n} van de 8 kaarten beantwoord. ` : ""}Score: ${r.score} van 24. Je uitslag is een indicatie op basis van je eigen antwoorden.`));
+  if (n) {
+    // De score hoort bij de uitleg, de opmerking over de voorbeelden bij de kaarten
+    tekst.lastElementChild.append(dtMaak("p", "dt_klein", `${r.indicative ? `Indicatief: je hebt ${r.n} van de 8 kaarten beantwoord. ` : ""}Score: ${r.score} van 24. Je uitslag is een indicatie op basis van je eigen antwoorden.`));
+    if (inzicht.note) lijst.before(dtMaak("p", "dt_klein is--kaarten", inzicht.note));
+  }
   const toon = () => {
     s.fase = "uitslag";
     s.kaart = null;
@@ -8872,7 +8886,7 @@ function dtUitslag(oud) {
       op.call(() => titel.focus({ preventScroll: true }), null, 0.6);
     }
     // Doorzichtig in plaats van onzichtbaar: dan kun je er met Tab naartoe, en het scrollt vanzelf in beeld
-    const later = [...tekst.children, ...kaarten, stuur].filter(Boolean);
+    const later = [...tekst.children, u.querySelector(".is--kaarten"), ...kaarten, stuur].filter(Boolean);
     gsap.set(later, { opacity: 0, y: 40 });
     s.io = new IntersectionObserver((l) => l.filter((x) => x.isIntersecting).forEach((x, i) => {
       s.io.unobserve(x.target);

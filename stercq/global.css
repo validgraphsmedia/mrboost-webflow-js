@@ -2750,8 +2750,22 @@ h1.h3 {
   line-height: 1;
 }
 
+/* De uitslag loopt zacht weg onder de balk in plaats van er hard op af te breken */
 .dt.is--uitslag .dt_kop {
-  background-color: var(--_colors---paars);
+  isolation: isolate;
+  pointer-events: none;
+}
+
+.dt.is--uitslag .dt_kop .dt_link {
+  pointer-events: auto;
+}
+
+.dt.is--uitslag .dt_kop::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 -2rem;
+  z-index: -1;
+  background: linear-gradient(var(--_colors---paars) 62%, rgb(88 0 255 / 0));
 }
 
 .dt_link {
@@ -3390,19 +3404,23 @@ button.dt_trede:focus-visible {
   letter-spacing: 0;
 }
 
-/* Je uitslag naar Remi: hetzelfde formulier als bij het bordspel, maar dan op paars */
+/* Je uitslag naar Remi: een brede kaart die de rij kaarten afsluit */
 .dt_stuur {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 2rem clamp(2rem, 6vw, 6rem);
-  align-items: end;
+  gap: 1.25rem clamp(2rem, 6vw, 6rem);
+  align-items: start;
   max-width: 78rem;
-  margin: clamp(4rem, 12vh, 8rem) auto 0;
+  margin: 1.5rem auto 0;
+  padding: 2.5rem 2rem;
+  border-radius: 1.25rem;
+  background-color: var(--_colors---creme);
+  color: var(--_colors---zwart);
 }
 
 .dt_stuur h3 {
   margin: 0 0 1.25rem;
-  color: inherit;
+  color: var(--_colors---paars);
   font-family: var(--_typography---headings--font-family);
   font-size: clamp(2.5rem, 4.4vw, 4.5rem);
   font-weight: 900;
@@ -3414,8 +3432,9 @@ button.dt_trede:focus-visible {
 .dt_stuur_tekst p {
   max-width: 30rem;
   margin: 0;
-  font-size: 1.25rem;
-  line-height: 1.45;
+  font-size: 1.375rem;
+  line-height: 1.28;
+  letter-spacing: -0.01em;
 }
 
 .dt_stuur .durf_uitslag_form {
@@ -3436,32 +3455,31 @@ button.dt_trede:focus-visible {
 
 .dt_stuur .form-input {
   width: 100%;
-  border-bottom-color: var(--dt-zacht);
-  color: var(--_colors---creme);
+  height: 3.25rem;
+  padding-top: 0;
+  color: var(--_colors---zwart);
   user-select: text;
   -webkit-user-select: text;
 }
 
 .dt_stuur .form-input::placeholder {
-  color: var(--dt-zacht);
-}
-
-.dt_stuur .form-input:focus,
-.dt_stuur .form-input:hover:not(:focus) {
-  border-bottom-color: var(--_colors---creme);
-}
-
-.dt_stuur .form-input:focus {
-  box-shadow: 0 1px 0 var(--_colors---creme);
-}
-
-.dt_stuur .is--error .form-input {
-  border-bottom-color: var(--_colors---lila);
-  box-shadow: 0 1px 0 var(--_colors---lila);
+  color: rgb(17 17 17 / 0.66);
 }
 
 .dt_stuur .dt_contact {
   margin-top: 1rem;
+}
+
+.dt_stuur .dt_contact :is(.button-052__icon-bg, .button-052__text-wrap) {
+  background-color: var(--_colors---paars);
+}
+
+.dt_stuur .dt_contact :is(.button-052__icon, .button-052__text) {
+  color: var(--_colors---creme);
+}
+
+.dt .dt_stuur button:focus-visible {
+  outline-color: var(--_colors---paars);
 }
 
 .dt_stuur [data-durf-velden],
@@ -3471,15 +3489,7 @@ button.dt_trede:focus-visible {
 
 .dt_stuur .form-note {
   margin: 0;
-  color: var(--_colors---creme);
-}
-
-/* Gelukt is een paars vlak; op deze paarse achtergrond dus gewoon tekst op de lijn van de kop */
-.dt_stuur .w-form-done {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--_colors---creme);
+  color: var(--_colors---zwart);
 }
 
 .dt_stuur .w-form-fail {
@@ -3496,6 +3506,19 @@ button.dt_trede:focus-visible {
   margin: 2.5rem auto 0;
   color: var(--dt-zacht);
   font-size: 1rem;
+}
+
+.dt_verhaal .dt_klein {
+  margin: 1.5rem 0 0;
+  font-size: 1rem;
+}
+
+.dt_klein.is--kaarten {
+  margin-top: clamp(4rem, 12vh, 8rem);
+}
+
+.dt_klein.is--kaarten + .dt_inzichten {
+  margin-top: 1.5rem;
 }
 
 @media screen and (min-width: 1440px) {
@@ -3711,8 +3734,13 @@ button.dt_trede:focus-visible {
     padding: 1.5rem;
   }
 
-  .dt_inzicht p {
+  .dt_inzicht p,
+  .dt_stuur_tekst p {
     font-size: 1.1875rem;
+  }
+
+  .dt_stuur {
+    padding: 1.5rem;
   }
 }
 
