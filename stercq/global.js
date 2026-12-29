@@ -8224,6 +8224,7 @@ function durfIn(tl, els, at) {
 // "Doe de durf-test" zuigt de pagina in een schermvullend spel. Je kiest je eigen trede, trekt acht kaarten uit
 // een stapel van 32 (uit elk onderwerp één) en ziet of je antwoorden hetzelfde zeggen. Kaarten, telling en teksten
 // komen uit de map "Durftest Stercq". De uitslag gaat mee naar het contactformulier; antwoorden worden nergens bewaard.
+// Onder de uitslag staat het Webflow-formulier "Durf-test uitslag" (data-durf-uitslag): wie wil, stuurt trede en score naar Remi.
 // Knop: de link met "durf-test" in de tekst, of data-durf-test op een link of knop.
 // Eén paarse tafel en crème kaarten; alles beweegt rustig in GSAP. Draggable: de kaart van de stapel gooien is overslaan.
 // ==========================================================
@@ -8522,7 +8523,7 @@ function dtScene() {
     if (e.repeat && e.key === "Enter" && e.target.tagName !== "TEXTAREA") { e.preventDefault(); return; }
     if (e.key !== "Tab") return;
     const vak = s.fase === "kiezen" ? s.start : s.fase === "uitslag" ? s.uitslag : s.spel;
-    const f = [...vak.querySelectorAll("a, button, textarea, summary"), s.sluit].filter((x) => !x.disabled && x.offsetParent !== null);
+    const f = [...vak.querySelectorAll("a, button, input, textarea, summary"), s.sluit].filter((x) => !x.disabled && x.offsetParent !== null);
     const i = f.indexOf(document.activeElement);
     // Vanaf de tekst met focus (vraag, titel) loopt de browser zelf goed
     if (i < 0 && !e.shiftKey && vak.contains(document.activeElement)) return;
@@ -8724,6 +8725,64 @@ function dtAntwoord(i, kant = -1) {
   tl.call(verder, null, kies ? 0.6 : 0.12);
 }
 
+// ---- Je uitslag naar Remi sturen (vrijwillig) ----
+// Het formulier "Durf-test uitslag" staat onzichtbaar op de pagina en verhuist naar de uitslag; bij het sluiten gaat het
+// terug. Zo verstuurt Webflow het zelf, net als het bordspelformulier. Alleen trede, eigen inschatting en score gaan mee.
+function dtStuur(r) {
+  const s = dt, wrap = document.querySelector("[data-durf-uitslag]"), form = wrap?.querySelector("form");
+  if (!form) return null;
+  const blok = dtMaak("section", "dt_stuur"), tekst = dtMaak("div", "dt_stuur_tekst"), done = wrap.querySelector(".w-form-done"), fail = wrap.querySelector(".w-form-fail");
+  const naam = (n) => `${n}: ${DT_TREDEN[n - 1][0].replace(/\.$/, "")}`;
+  const vul = (id, v) => { const veld = form.querySelector(`#durf-${id}-veld`); if (veld) veld.value = v; };
+  vul("trede", naam(r.level));
+  vul("zelf", naam(s.zelf));
+  vul("score", `${r.score} van 24${r.indicative ? ` (indicatief, ${r.n} van de 8 kaarten beantwoord)` : ""}`);
+  [["naam", "Je naam"], ["email", "Je e-mailadres"]].forEach(([id, t]) => { const veld = form.querySelector(`#durf-${id}-veld`); if (veld) veld.placeholder = t; });
+  const label = "Stuur mijn uitslag", knop = dtActie(s.tpl, label, () => {}, true);
+  const zet = (t) => knop.querySelectorAll(".button-052__text").forEach((e) => { e.textContent = t; });
+  knop.setAttribute("data-submit", "");
+  (form.querySelector("[data-durf-velden]") || form.lastElementChild).before(knop);
+  // Na een vorige keer versturen staat het bedankje er nog
+  form.style.display = "";
+  [done, fail].forEach((e) => { if (e) e.style.display = "none"; });
+  // De paginawissel van de site verbergt veldgroepen tot ze in beeld komen; hier staan ze er gewoon
+  form.querySelectorAll("[data-validate]").forEach((g) => { gsap.killTweensOf(g); gsap.set(g, { clearProps: "all" }); g.removeAttribute("data-tr"); g.classList.remove("is--error", "is--success"); g._touched = false; });
+  const spam = [], stop = () => { spam.splice(0).forEach((fn) => fn()); form._turnstileToken = null; };
+  let bezig = false;
+  ownTurnstile(form, spam, { lazy: true });
+  form._onValidSubmit = () => {
+    if (bezig) return false;
+    if (form._ownTurnstile && !form._turnstileToken) { showFormNote(form, "Een tel nog, de spamcheck loopt. Probeer het zo nog eens."); return false; }
+    bezig = true;
+    if (fail) fail.style.display = "none";
+    zet("Even geduld");
+    return true;
+  };
+  form._onInvalidSubmit = () => showFormNote(form, "Vul je naam en een geldig e-mailadres in.");
+  // Mislukt: de knop weer aan, met een verse spamcheck (die geldt maar voor één keer)
+  const kijk = new MutationObserver(() => {
+    if (!bezig || !fail || fail.style.display === "none") return;
+    bezig = false;
+    zet(label);
+    stop();
+    ownTurnstile(form, spam);
+  });
+  if (fail) kijk.observe(fail, { attributes: true, attributeFilter: ["style"] });
+  const thuis = wrap.parentNode;
+  s.stuur = () => {
+    s.stuur = null;
+    kijk.disconnect();
+    stop();
+    form._onValidSubmit = form._onInvalidSubmit = null;
+    knop.remove();
+    form.querySelector(".form-note")?.remove();
+    thuis.append(wrap);
+  };
+  tekst.append(dtMaak("h3", "", "Mag Remi meekijken?"), dtMaak("p", "", "Laat je naam en e-mailadres achter. Remi krijgt dan je trede, je eigen inschatting en je score. Je losse antwoorden blijven bij jou."));
+  blok.append(tekst, wrap);
+  return blok;
+}
+
 // ---- Uitslag: dezelfde zes kaarten, die oplichten tot de trede van je antwoorden ----
 function dtUitslag(oud) {
   const s = dt, r = DurfScore.scoreRound(s.antwoorden, DT_KAARTEN), n = r.level, u = s.uitslag, inzicht = DurfScore.insights(r, DT_INZICHT);
@@ -8767,7 +8826,9 @@ function dtUitslag(oud) {
     k.append(dtMaak("h3", "", b.title), dtMaak("p", "", b.text), d);
     lijst.append(k);
   });
+  const stuur = n ? dtStuur(r) : null;
   u.append(boven, tekst, lijst);
+  if (stuur) u.append(stuur);
   if (n) u.append(dtMaak("p", "dt_klein", `${inzicht.note ? `${inzicht.note} ` : ""}${r.indicative ? `Indicatief: je hebt ${r.n} van de 8 kaarten beantwoord. ` : ""}Score: ${r.score} van 24. Je uitslag is een indicatie op basis van je eigen antwoorden.`));
   const toon = () => {
     s.fase = "uitslag";
@@ -8810,11 +8871,12 @@ function dtUitslag(oud) {
       op.to(rest, { autoAlpha: 1, y: 0, duration: 0.7, ease: "power3.out", stagger: 0.07 }, 0.1);
       op.call(() => titel.focus({ preventScroll: true }), null, 0.6);
     }
-    const later = [...tekst.children, ...kaarten];
-    gsap.set(later, { autoAlpha: 0, y: 40 });
+    // Doorzichtig in plaats van onzichtbaar: dan kun je er met Tab naartoe, en het scrollt vanzelf in beeld
+    const later = [...tekst.children, ...kaarten, stuur].filter(Boolean);
+    gsap.set(later, { opacity: 0, y: 40 });
     s.io = new IntersectionObserver((l) => l.filter((x) => x.isIntersecting).forEach((x, i) => {
       s.io.unobserve(x.target);
-      gsap.to(x.target, { autoAlpha: 1, y: 0, duration: 0.8, ease: "power3.out", delay: i * 0.07 });
+      gsap.to(x.target, { opacity: 1, y: 0, duration: 0.8, ease: "power3.out", delay: i * 0.07 });
     }), { root: u, threshold: 0.15 });
     later.forEach((x) => s.io.observe(x));
   }, null, 0.5);
@@ -8838,6 +8900,7 @@ function dtReset() {
   s.drags.splice(0).forEach((d) => d.kill());
   s.io?.disconnect();
   dtSoepel(false);
+  s.stuur?.();
   gsap.killTweensOf([s.titel, s.sub, s.ring, s.sluit, ...s.treden]);
   s.uitslag.textContent = "";
   s.spel.textContent = "";

@@ -1040,6 +1040,11 @@ html.w-mod-js:not(.wf-design-mode) .contact_hero_wrap [data-eyes] {
   will-change: transform;
 }
 
+/* Fout ingevuld: rode lijn, net als op contact */
+.form-field-group.is--error .form-input {
+  border-bottom-color: #ff4c24;
+}
+
 .form-note {
   margin-top: 0.75rem;
   font-family: var(--_typography---paragraphs--font-family, Helvetica, Arial, sans-serif);
@@ -3385,6 +3390,107 @@ button.dt_trede:focus-visible {
   letter-spacing: 0;
 }
 
+/* Je uitslag naar Remi: hetzelfde formulier als bij het bordspel, maar dan op paars */
+.dt_stuur {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2rem clamp(2rem, 6vw, 6rem);
+  align-items: end;
+  max-width: 78rem;
+  margin: clamp(4rem, 12vh, 8rem) auto 0;
+}
+
+.dt_stuur h3 {
+  margin: 0 0 1.25rem;
+  color: inherit;
+  font-family: var(--_typography---headings--font-family);
+  font-size: clamp(2.5rem, 4.4vw, 4.5rem);
+  font-weight: 900;
+  line-height: 0.96;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+.dt_stuur_tekst p {
+  max-width: 30rem;
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.45;
+}
+
+.dt_stuur .durf_uitslag_form {
+  display: block;
+  margin: 0;
+}
+
+.dt_stuur form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.dt_stuur .form-field-group {
+  width: 100%;
+}
+
+.dt_stuur .form-input {
+  width: 100%;
+  border-bottom-color: var(--dt-zacht);
+  color: var(--_colors---creme);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.dt_stuur .form-input::placeholder {
+  color: var(--dt-zacht);
+}
+
+.dt_stuur .form-input:focus,
+.dt_stuur .form-input:hover:not(:focus) {
+  border-bottom-color: var(--_colors---creme);
+}
+
+.dt_stuur .form-input:focus {
+  box-shadow: 0 1px 0 var(--_colors---creme);
+}
+
+.dt_stuur .is--error .form-input {
+  border-bottom-color: var(--_colors---lila);
+  box-shadow: 0 1px 0 var(--_colors---lila);
+}
+
+.dt_stuur .dt_contact {
+  margin-top: 1rem;
+}
+
+.dt_stuur [data-durf-velden],
+.dt_stuur input[type="submit"] {
+  display: none;
+}
+
+.dt_stuur .form-note {
+  margin: 0;
+  color: var(--_colors---creme);
+}
+
+/* Gelukt is een paars vlak; op deze paarse achtergrond dus gewoon tekst op de lijn van de kop */
+.dt_stuur .w-form-done {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--_colors---creme);
+}
+
+.dt_stuur .w-form-fail {
+  margin-top: 1rem;
+}
+
+.dt_stuur .w-form-done:focus,
+.dt_stuur .w-form-fail:focus {
+  outline: none;
+}
+
 .dt_klein {
   max-width: 78rem;
   margin: 2.5rem auto 0;
@@ -3450,7 +3556,8 @@ button.dt_trede:focus-visible {
     min-height: 0;
   }
 
-  .dt_tekst {
+  .dt_tekst,
+  .dt_stuur {
     grid-template-columns: minmax(0, 1fr);
   }
 }
